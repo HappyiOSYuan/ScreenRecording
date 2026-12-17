@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 
 const PAGE = join(__dirname, '../../out/renderer/index.html')
@@ -36,7 +36,7 @@ test.beforeAll(async () => {
   mkdirSync(RESULTS, { recursive: true })
   app = await electron.launch({
     args: [join(__dirname, '../../out/main/index.js')],
-    env: { ...process.env, SCREENRECORDING_MEDIA_ROOTS: `${FIXTURE}:${tmp}` }
+    env: { ...process.env, SCREENRECORDING_MEDIA_ROOTS: `${FIXTURE}${delimiter}${tmp}` }
   })
   win = await app.firstWindow()
   win.on('pageerror', (e) => process.stderr.write(`[pageerror] ${e.message}\n`))
@@ -45,7 +45,7 @@ test.beforeAll(async () => {
 })
 
 test.afterAll(async () => {
-  await app.close()
+  await app?.close()
   rmSync(tmp, { recursive: true, force: true })
 })
 
@@ -62,10 +62,12 @@ const call = <A, T>(fn: (h: Harness, a: A) => Promise<T> | T, arg?: A): Promise<
 const out = (name: string): string => join(tmp, name)
 
 test('media:// 拒绝允许目录之外的文件', async () => {
+  // 一个确实存在、但不在允许目录里的文件（不存在的路径只会得到 404，测不到 403）
+  const outside = process.platform === 'win32' ? join(process.env['SystemRoot'] ?? 'C:\\Windows', 'win.ini') : '/etc/hosts'
   const status = await win.evaluate(async (p) => {
     const r = await fetch(`media://local/${encodeURIComponent(p)}`)
     return r.status
-  }, '/etc/hosts')
+  }, outside)
   expect(status).toBe(403)
   // Range 请求
   const range = await win.evaluate(async (p) => {

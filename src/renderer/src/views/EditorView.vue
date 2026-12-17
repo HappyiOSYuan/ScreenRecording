@@ -20,7 +20,7 @@ setActivePinia(createPinia())
 const store = useEditorStore()
 
 const dir = new URLSearchParams(location.search).get('dir') ?? ''
-const title = computed(() => dir.split('/').filter(Boolean).pop() ?? '录制')
+const title = computed(() => dir.split(/[\\/]/).filter(Boolean).pop() ?? '录制')
 const sizeText = computed(() => (store.meta ? `${store.meta.sizePixels.w}×${store.meta.sizePixels.h}` : undefined))
 
 const exportOpen = ref(false)

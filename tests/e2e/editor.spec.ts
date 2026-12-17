@@ -1,6 +1,6 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 
 const PAGE = join(__dirname, '../../out/renderer/index.html')
@@ -54,7 +54,7 @@ test.beforeAll(async () => {
     env: {
       ...process.env,
       SCREENRECORDING_RECORDINGS_ROOT: join(tmp, 'rec'),
-      SCREENRECORDING_MEDIA_ROOTS: `${join(tmp, 'rec')}:${tmp}`
+      SCREENRECORDING_MEDIA_ROOTS: `${join(tmp, 'rec')}${delimiter}${tmp}`
     }
   })
   harness = await app.firstWindow()
@@ -71,7 +71,7 @@ test.afterEach(async () => {
 })
 
 test.afterAll(async () => {
-  await app.close()
+  await app?.close()
   rmSync(tmp, { recursive: true, force: true })
 })
 

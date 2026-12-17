@@ -14,6 +14,7 @@
 //   list-hang     list 命令挂住不返回（带 --thumbnails 时挂；FAKE_RECORDER_LIST_HANG=always 则一直挂）
 //   error-stop    started 后 FAKE_RECORDER_ERROR_AFTER_MS（默认 300）毫秒发 stopped(reason=error:…-3805…) 并退出
 // 其余环境变量：FAKE_RECORDER_ARGV_FILE 把收到的参数写到该文件（JSON）
+//   FAKE_RECORDER_PID_FILE     每次启动追加一行自己的 pid（测试用来确认子进程已被结束）
 //   FAKE_RECORDER_CALLS_FILE   每次调用追加一行 JSON（[cmd, ...args]），看调用顺序
 //   FAKE_RECORDER_MIC          麦克风权限初值：granted（默认）| notDetermined | denied；
 //                              notDetermined 时 `permissions --request microphone` 之后变成
@@ -23,6 +24,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const mode = process.env.FAKE_RECORDER_MODE ?? 'normal'
+if (process.env.FAKE_RECORDER_PID_FILE) appendFileSync(process.env.FAKE_RECORDER_PID_FILE, `${process.pid}\n`)
 const [cmd, ...args] = process.argv.slice(2)
 const here = dirname(fileURLToPath(import.meta.url))
 const fixture = join(here, 'rec-synthetic')

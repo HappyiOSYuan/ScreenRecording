@@ -3,7 +3,7 @@
 import { createReadStream } from 'node:fs'
 import { realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, extname, join, sep } from 'node:path'
+import { basename, delimiter, extname, join, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { app, protocol } from 'electron'
 import { log } from '../logger'
@@ -126,7 +126,7 @@ async function handle(request: Request): Promise<Response> {
   return new Response(body, { status: 200, headers: { ...headers, 'Content-Length': String(size) } })
 }
 
-/** app ready 之后调用：挂上 media:// 处理器。额外目录可用环境变量 SCREENRECORDING_MEDIA_ROOTS（冒号分隔，测试用；只在未打包时生效）。 */
+/** app ready 之后调用：挂上 media:// 处理器。额外目录可用环境变量 SCREENRECORDING_MEDIA_ROOTS（按系统路径分隔符分隔：mac 冒号、Windows 分号，测试用；只在未打包时生效）。 */
 export async function registerMediaProtocol(): Promise<void> {
   protocol.handle(MEDIA_SCHEME, (req) =>
     handle(req).catch((err: unknown) => {
@@ -136,5 +136,5 @@ export async function registerMediaProtocol(): Promise<void> {
   )
   await allowMediaRoot(wallpaperDir())
   const extra = process.env['SCREENRECORDING_MEDIA_ROOTS']
-  if (extra && !app.isPackaged) for (const d of extra.split(':').filter(Boolean)) await allowMediaRoot(d)
+  if (extra && !app.isPackaged) for (const d of extra.split(delimiter).filter(Boolean)) await allowMediaRoot(d)
 }

@@ -1,6 +1,6 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, delimiter, join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 
 const PAGE = join(__dirname, '../../out/renderer/index.html')
@@ -36,7 +36,7 @@ test.beforeAll(async () => {
       ...process.env,
       SCREENRECORDING_RECORDINGS_ROOT: join(tmp, 'rec'),
       // 输出目录也放进媒体根：壁纸用例要用 <video> 读回导出的文件
-      SCREENRECORDING_MEDIA_ROOTS: `${join(tmp, 'rec')}:${outDir}`,
+      SCREENRECORDING_MEDIA_ROOTS: `${join(tmp, 'rec')}${delimiter}${outDir}`,
       // 跳过保存对话框：输出到该目录下的 <录制文件夹名>.mp4
       SCREENRECORDING_EXPORT_DIR: outDir
     }
@@ -54,7 +54,7 @@ test.afterEach(async () => {
 })
 
 test.afterAll(async () => {
-  await app.close()
+  await app?.close()
   rmSync(tmp, { recursive: true, force: true })
 })
 

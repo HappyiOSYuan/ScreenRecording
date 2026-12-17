@@ -88,6 +88,7 @@ void app.whenReady().then(async () => {
         scale: d.scaleFactor
       }))
   })
+  recorderService = service
   const windows = new Windows({
     allowDir: async (dir) => {
       await allowMediaRoot(dir)
@@ -132,6 +133,11 @@ void app.whenReady().then(async () => {
   app.on('activate', () => windows.showHud(true))
 })
 
-app.on('will-quit', () => globalShortcut.unregisterAll())
+// 退出前结束还在运行的录制程序子进程（list / record），不留孤儿进程。同步完成，不拖慢退出
+let recorderService: RecorderService | null = null
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll()
+  recorderService?.killNow()
+})
 // 关闭所有窗口不退出：菜单栏常驻
 app.on('window-all-closed', () => undefined)
