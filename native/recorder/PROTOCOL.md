@@ -59,3 +59,17 @@ stdout 事件：
   - `ime`：以上都失败（或焦点元素都取不到）时，用输入法候选窗口位置近似：`CGWindowListCopyWindowInfo` 里属于输入法进程（`TISCopyCurrentKeyboardInputSource` 的 bundle id）或前台应用（系统拼音的候选条由前台应用进程托管）、layer>0、高 10–160 点、宽 ≤ 900 点、与焦点输入框（扩 40 点）相交的窗口；插入点取窗口左缘右移 16 点、窗口上缘上方一行。只有行位置准，水平位置是组字起点而非末尾（近似）。
   - 三者都没有时省略 `caret`，由消费端借用段内最近的插入点。
   - 诊断：`SCK_DEBUG_CARET=1` 输出每步耗时和错误码；`SCK_DEBUG_CARET_SKIP=ax,marked,ime` 禁用指定来源（用来测试后备）。
+
+## Windows（wgc-recorder）差异
+Windows 版是 C# 程序 `native/recorder-win/`（Windows.Graphics.Capture + Media Foundation + WASAPI），产出 `resources/bin/win32-x64/wgc-recorder.exe`。命令、事件、文件名和上面一致，下面只写不同的地方。除此之外多一个自测命令：`wgc-recorder selftest --out <dir>`（显示器、窗口各录 6 秒并逐项检查，退出码 0 = 通过）。
+
+- **时钟**：QPC（`QueryPerformanceCounter`）秒，不含「主机时间」概念。视频 PTS 用 WGC 帧的 `SystemRelativeTime`（和 QPC 同一个时基），音频用 WASAPI 数据包的 QPC 位置，输入事件在回调里取 QPC。`meta.firstFramePTS` = 首帧的 QPC 秒；`clockOffsetHostMinusUptime` 写 0；`meta.platform` = `"win32"`。cursor.jsonl 的 `t` 仍是「相对首帧的秒数」（首帧之前的位置采样 `t` 为负）。
+- **坐标**：Windows 没有「点」，一律是**物理像素**（程序是 PerMonitorV2 DPI 感知）。`list` 里显示器的 `width/height` 与 `pixelWidth/pixelHeight` 相同，`scale` = 显示器有效 DPI / 96；窗口 `frame` 是 DWM 可见边框（不含阴影）的物理像素、全局坐标。`meta.sizePixels` 是画面像素，`sizePoints` = 像素 / `scale`（四舍五入），`scale` 同上。cursor.jsonl 坐标 = 屏幕物理像素减去显示器原点（窗口模式减去窗口可见边框原点）。
+- **id**：显示器 id = 设备名 `\\.\DISPLAYn` 里的 n（稳定；取不到或重复时从 100 起顺延）；窗口 id = HWND 数值（64 位整数）。`bundleId` = exe 文件名，`appName` = exe 的文件说明（取不到用进程名）。窗口过滤：可见、未最小化、未被系统隐藏、非工具窗口、有标题、不小于 100×100 物理像素、不是本进程。
+- **`--exclude-pid`**：接受（带不带值都行）但录制程序自己不处理。显示器模式下由 Electron 给自己的窗口设置 `setContentProtection(true)` 来排除，所以 `meta.excludedApp` 在传了该参数的显示器模式下为 `true`，并多一个字段 `excludeMethod: "content-protection"`；窗口模式忽略（`excludedApp=false`）。
+- **`permissions`**：`screen`、`accessibility` 永远是 `true`（Windows 没有这两项权限）。`microphone` 读系统隐私设置：有默认录音设备且没被关 → `granted`；在「设置 → 隐私 → 麦克风」被关，或没有输入设备 → `denied`（不会出现 `notDetermined/restricted`）。`micName` 是默认录音设备名，没有设备时不输出。`--request` 对桌面应用没有系统弹窗，只返回当前状态。
+- **`caretSources`**：键是 `{uia, guithread}`（UIA TextPattern 优先，取不到再用 `GetGUIThreadInfo`），不是 mac 的 `{ax, marked, ime}`。`src/core` 不读这个字段。
+- **按键**：低级键盘钩子，只记时间；带 Ctrl / Alt / Win 的组合键和单独按 Shift、Ctrl、Alt、Win、CapsLock 不算。点击：低级鼠标钩子，只记左、右键，`buttons` 位掩码 1=左 2=右 4=中。安装失败时输出 `warning`（`mouse hook failed: clicks not recorded`），`meta.clickTap=false`。
+- **音频**：系统声音是 WASAPI loopback（AAC 立体声），麦克风是 WASAPI 捕获（AAC 单声道）。设备打不开时输出 `warning`（`system audio unavailable: ...` / `mic audio unavailable: ...`）并照常录，`started` 里 `systemAudio`/`mic` 是实际生效的。loopback 在系统静音时没有数据，程序用静音补齐时间线。`level` 的 dBFS 是该 100ms 窗口内的 RMS。
+- **编码**：Media Foundation Sink Writer，优先硬件 H.264（High，无 B 帧），不可用或第一帧写入失败时退回软件编码，`meta.encoder` = `hardware|software`。画面不含光标，Win11 上去掉黄框（`IsBorderRequired=false`），Win10 有黄框。窗口尺寸变化同样不处理。
+- **meta 额外字段**：`platform`、`encoder`、`excludeMethod`（见上）。

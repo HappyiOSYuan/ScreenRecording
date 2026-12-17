@@ -4,10 +4,16 @@ on:
   push:
     paths:
       - 'spike/wgc-probe/**'
+      - 'native/recorder-win/**'
+      - 'scripts/*recorder-win*'
+      - 'src/core/telemetry.ts'
       - '.github/workflows/windows.yml'
   pull_request:
     paths:
       - 'spike/wgc-probe/**'
+      - 'native/recorder-win/**'
+      - 'scripts/*recorder-win*'
+      - 'src/core/telemetry.ts'
       - '.github/workflows/windows.yml'
   workflow_dispatch:
 
@@ -72,4 +78,59 @@ jobs:
         with:
           name: win-probe-w0-ci-result
           path: spike/wgc-probe/ci-result
+          if-no-files-found: ignore
+
+  recorder-win:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: native/recorder-win
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: build
+        run: dotnet build -c Release -warnaserror
+
+      - name: publish
+        run: dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o out
+
+      - name: selftest
+        timeout-minutes: 5
+        run: |
+          New-Item -ItemType Directory -Force -Path selftest-out | Out-Null
+          & ./out/wgc-recorder.exe selftest --out "$PWD/selftest-out"
+          "exit code: $LASTEXITCODE"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: print report
+        if: always()
+        run: |
+          if (Test-Path selftest-out/report.txt) { Get-Content selftest-out/report.txt -Encoding UTF8 } else { "没有生成 report.txt" }
+
+      - name: verify cursor.jsonl and meta.json
+        run: node --experimental-strip-types ../../scripts/verify-recorder-win-output.mjs selftest-out/display selftest-out/window
+
+      - name: upload exe
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wgc-recorder
+          path: native/recorder-win/out/wgc-recorder.exe
+          if-no-files-found: ignore
+
+      - name: upload selftest result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wgc-recorder-selftest
+          path: native/recorder-win/selftest-out
           if-no-files-found: ignore

@@ -30,3 +30,4 @@
 - [分工] 应用图标由主控 Opus 亲自设计（用户 2026-12-17 指定，例外于「设计归 Gemini」）；方向稿 DesignMockups/app-icon/
 - [图标] 应用图标定为方向一白底版（白圆角底同 QQ/WPS，紫色取景框+光标+红点）；方向三浅色版用户嫌看不清。源文件 resources/icon-src/，菜单栏图重出：electron scripts/render-tray.cjs（2026-12-17）
 - [发布] 1.0.0 已公开到 github.com/HappyiOSYuan/ScreenRecording（AGPL-3.0-only），Release v1.0.0 附 dmg；.sop/tasks、x3 测试录制不入库；仓库 git 身份为 HappyiOSYuan noreply（2026-12-17）
+- [Windows] 视频里重画的光标两平台统一用 Mac 箭头（用户 2026-12-17 选 1）；界面差异见 docs/PLAN-WIN.md §7
