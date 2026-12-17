@@ -68,7 +68,9 @@ namespace WgcProbe
             IntPtr inspectable;
             hr = Native.CreateDirect3D11DeviceFromDXGIDevice(dxgi, out inspectable);
             if (hr < 0) throw new InvalidOperationException("CreateDirect3D11DeviceFromDXGIDevice 失败 0x" + hr.ToString("X8"));
-            return WinRT.MarshalInterface<IDirect3DDevice>.FromAbi(inspectable);
+            var d = WinRT.MarshalInterface<IDirect3DDevice>.FromAbi(inspectable);
+            if (d == null) throw new InvalidOperationException("IDirect3DDevice 封送结果为空");
+            return d;
         }
 
         private const string ClassName = "Windows.Graphics.Capture.GraphicsCaptureItem";
@@ -90,7 +92,10 @@ namespace WgcProbe
                 var fn = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, Guid*, IntPtr*, int>)Native.VTable(factory, 7);
                 hr = fn(factory, hmon, &iidItem, &itemPtr);
                 if (hr < 0) throw new InvalidOperationException("CreateForMonitor 失败 0x" + hr.ToString("X8"));
-                return GraphicsCaptureItem.FromAbi(itemPtr);
+                if (itemPtr == IntPtr.Zero) throw new InvalidOperationException("CreateForMonitor 返回空指针 hmon=" + hmon);
+                var item = WinRT.MarshalInterface<GraphicsCaptureItem>.FromAbi(itemPtr);
+                if (item == null) throw new InvalidOperationException("GraphicsCaptureItem 封送结果为空");
+                return item;
             }
             finally
             {
@@ -102,6 +107,7 @@ namespace WgcProbe
         {
             if (!GraphicsCaptureSession.IsSupported()) throw new InvalidOperationException("系统不支持 Windows.Graphics.Capture");
             _device = CreateDevice();
+            if (_hmon == IntPtr.Zero) throw new InvalidOperationException("找不到主显示器句柄");
             _item = CreateItemForMonitor(_hmon);
             Width = _item.Size.Width & ~1;
             Height = _item.Size.Height & ~1;
@@ -170,11 +176,12 @@ namespace WgcProbe
             var stream = file.OpenAsync(FileAccessMode.ReadWrite).AsTask().GetAwaiter().GetResult();
             var transcoder = new MediaTranscoder { HardwareAccelerationEnabled = true };
             var prepared = transcoder.PrepareMediaStreamSourceTranscodeAsync(source, stream, profile).AsTask().GetAwaiter().GetResult();
+            if (prepared == null) throw new InvalidOperationException("PrepareMediaStreamSourceTranscodeAsync 返回空");
             if (!prepared.CanTranscode) throw new InvalidOperationException("编码器无法转码: " + prepared.FailureReason);
             _transcodeTask = Task.Run(async () =>
             {
                 try { await prepared.TranscodeAsync().AsTask(); }
-                catch (Exception ex) { TranscodeError = ex.Message; }
+                catch (Exception ex) { TranscodeError = Err.Describe(ex); }
                 finally { stream.Dispose(); }
             });
         }
@@ -207,7 +214,7 @@ namespace WgcProbe
                         SnapPixels = data;
                         bmp.Dispose();
                     }
-                    catch (Exception ex) { SnapError = ex.Message; }
+                    catch (Exception ex) { SnapError = Err.Describe(ex); }
                 }
 
                 if (_queue != null && !_queue.IsAddingCompleted)
@@ -226,7 +233,7 @@ namespace WgcProbe
             }
             catch (Exception ex)
             {
-                if (SnapError == null) SnapError = "FrameArrived: " + ex.Message;
+                if (SnapError == null) SnapError = "FrameArrived: " + Err.Describe(ex);
             }
         }
 
