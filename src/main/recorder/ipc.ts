@@ -1,0 +1,111 @@
+// 把 RecorderService 接到 IPC，并编排录制流程：
+// 权限检查 → 倒计时 → start → …… → stop → 隐藏 HUD → 打开编辑器。
+import { ipcMain, shell } from 'electron'
+import {
+  IPC,
+  type BeginOptions,
+  type BeginResult,
+  type PermissionKind,
+  type PermissionStatus,
+  type RecorderStateInfo,
+  type SourceList
+} from '@shared/ipc'
+import { log } from '../logger'
+import type { RecorderService, SessionResult } from './RecorderService'
+
+/** 流程需要的窗口能力（由 windows.ts 的 Windows 实现）。 */
+export interface RecorderUi {
+  showCountdown(): Promise<void>
+  showPermissions(): void
+  hideHud(): void
+  openEditor(dir: string): Promise<unknown>
+  broadcast(channel: string, payload: unknown): void
+}
+
+const SETTINGS_URL: Record<PermissionKind, string> = {
+  screen: 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
+  accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
+  microphone: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'
+}
+
+const KINDS: readonly PermissionKind[] = ['screen', 'accessibility', 'microphone']
+
+export interface RecorderFlow {
+  begin(options: BeginOptions): Promise<BeginResult>
+  stop(): Promise<SessionResult>
+}
+
+export function registerRecorderIpc(service: RecorderService, ui: RecorderUi, thumbDir: string): RecorderFlow {
+  let beginning = false
+
+  async function begin(options: BeginOptions): Promise<BeginResult> {
+    if (beginning || (service.state !== 'idle' && service.state !== 'error')) return { started: false, reason: 'busy' }
+    beginning = true
+    let unlock: (() => void) | undefined
+    try {
+      unlock = await service.lockListing()
+      const perms = await service.permissions()
+      if (!perms.screen) {
+        ui.showPermissions()
+        return { started: false, reason: 'permission' }
+      }
+      // 先授权再录：授权框在录制中弹出会打断 ScreenCaptureKit 的流（-3805）
+      let mic = options.mic
+      let micSkipped = false
+      if (mic) {
+        let status = perms.microphone
+        if (status === 'notDetermined') {
+          try {
+            status = (await service.requestPermission('microphone')).microphone
+          } catch (err) {
+            log.warn(`请求麦克风权限失败：${String(err)}`)
+          }
+        }
+        if (status !== 'granted') {
+          mic = false
+          micSkipped = true
+          log.info(`麦克风未授权（${status}），本次录制不含麦克风`)
+        }
+      }
+      if (service.state === 'error') service.reset()
+      await ui.showCountdown()
+      await service.start({ ...options, mic })
+      return micSkipped ? { started: true, micSkipped } : { started: true }
+    } finally {
+      unlock?.()
+      beginning = false
+    }
+  }
+
+  const stop = (): Promise<SessionResult> => service.stop()
+
+  service.on('state', (info: RecorderStateInfo) => ui.broadcast(IPC.recorderState, info))
+  service.on('event', (ev: unknown) => ui.broadcast(IPC.recorderEvent, ev))
+  service.on('finished', (result: SessionResult) => {
+    ui.hideHud()
+    ui.openEditor(result.sessionDir).catch((err: unknown) => log.error(`打开编辑器失败：${String(err)}`))
+  })
+
+  ipcMain.handle(IPC.recorderSources, (): Promise<SourceList> => service.listSources(thumbDir))
+  ipcMain.handle(IPC.recorderPermissions, (): Promise<PermissionStatus> => service.permissions())
+  ipcMain.handle(IPC.recorderRequestPermission, (_e, kind: PermissionKind): Promise<PermissionStatus> => {
+    if (!KINDS.includes(kind)) throw new Error(`未知权限 ${String(kind)}`)
+    return service.requestPermission(kind)
+  })
+  ipcMain.handle(IPC.recorderOpenSettings, (_e, kind: PermissionKind): Promise<void> => {
+    if (!KINDS.includes(kind)) throw new Error(`未知权限 ${String(kind)}`)
+    return shell.openExternal(SETTINGS_URL[kind])
+  })
+  ipcMain.handle(IPC.recorderBegin, (_e, options: BeginOptions): Promise<BeginResult> => begin(options))
+  ipcMain.handle(IPC.recorderStop, async (): Promise<void> => {
+    await stop()
+  })
+  ipcMain.handle(IPC.recorderOpenSaved, async (): Promise<void> => {
+    const dir = service.getInfo().sessionDir
+    if (!dir) throw new Error('没有可打开的录制内容')
+    await ui.openEditor(dir)
+  })
+  ipcMain.handle(IPC.recorderGetState, (): RecorderStateInfo => service.getInfo())
+
+  return { begin, stop }
+}

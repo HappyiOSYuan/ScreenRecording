@@ -1,0 +1,13 @@
+{
+  "name": "capture-check",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Spike: can Electron built-in capture replace a native ScreenCaptureKit helper?",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check main.js && node --check preload.js && node --check renderer.js"
+  },
+  "dependencies": { "uiohook-napi": "^1.5.4" },
+  "devDependencies": { "electron": "^45.8.0" }
+}

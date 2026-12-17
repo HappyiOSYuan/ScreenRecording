@@ -1,0 +1,31 @@
+appId: dev.local.screenrecording
+productName: ScreenRecording
+directories:
+  output: dist
+files:
+  - out/**
+extraResources:
+  - from: resources/bin/sck-recorder
+    to: bin/sck-recorder
+  - from: resources/tray
+    to: tray
+  - from: resources/wallpapers
+    to: wallpapers
+  - from: resources/icon.png
+    to: icon.png
+mac:
+  target:
+    - target: dir
+      arch: arm64
+    - target: dmg
+      arch: arm64
+  icon: build/icon.icns
+  category: public.app-category.video
+  identity: null
+  minimumSystemVersion: "15.0"
+  hardenedRuntime: false
+  extendInfo:
+    NSMicrophoneUsageDescription: 录制时收录麦克风声音
+    NSScreenCaptureUsageDescription: 录制屏幕画面
+    CFBundleDisplayName: ScreenRecording
+    CFBundleName: ScreenRecording

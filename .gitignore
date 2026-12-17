@@ -1,0 +1,23 @@
+node_modules/
+dist/
+out/
+release/
+.build/
+*.log
+.DS_Store
+DesignMockups/
+spike/**/results/
+spike/**/selftest-out/
+reference/
+test-results/
+playwright-report/
+native/recorder/selftest-out/
+native/recorder/.build/
+resources/bin/
+test-artifacts/
+
+# 测试录制残留、内部任务书
+x3/
+x3.out
+x3.err
+.sop/tasks/
