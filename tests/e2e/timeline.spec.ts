@@ -43,7 +43,7 @@ test.beforeAll(async () => {
   mkdirSync(join(tmp, 'rec'), { recursive: true })
   mkdirSync(RESULTS, { recursive: true })
   app = await electron.launch({
-    args: [MAIN, isolatedUserData()],
+    args: [MAIN, ...isolatedUserData()],
     env: {
       ...process.env,
       ...isolatedLogEnv(),

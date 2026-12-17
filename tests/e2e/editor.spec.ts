@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { isolatedLogEnv, isolatedUserData } from './userData'
+import { isolatedLogEnv, isolatedUserData, noGpu, NO_GPU_REASON } from './userData'
 
 const PAGE = join(__dirname, '../../out/renderer/index.html')
 const PRELOAD = join(__dirname, '../../out/preload/index.js')
@@ -51,7 +51,7 @@ test.beforeAll(async () => {
   mkdirSync(join(tmp, 'rec'), { recursive: true })
   mkdirSync(RESULTS, { recursive: true })
   app = await electron.launch({
-    args: [MAIN, isolatedUserData()],
+    args: [MAIN, ...isolatedUserData()],
     env: {
       ...process.env,
       ...isolatedLogEnv(),
@@ -190,6 +190,7 @@ test('打开：3 秒内退出加载态，画布有画面；浅色/深色 × 1440
 })
 
 test('选中片段：选中 / 删除 / 添加缩放 与 Esc、小窗口分页自动切换', async () => {
+  test.skip(noGpu(), NO_GPU_REASON)
   const dir = newSession()
   const win = await openEditor(dir)
   await ready(win)
@@ -228,6 +229,7 @@ test('选中片段：选中 / 删除 / 添加缩放 与 Esc、小窗口分页自
 })
 
 test('播放 2 秒时间前进约 2 秒；跳到 1.85 秒的预览与导出帧平均绝对差 < 3', async () => {
+  test.skip(noGpu(), NO_GPU_REASON)
   test.setTimeout(120000)
   const dir = newSession()
   const win = await openEditor(dir)
@@ -299,6 +301,7 @@ test('播放 2 秒时间前进约 2 秒；跳到 1.85 秒的预览与导出帧�
 })
 
 test('改缩放倍数：project.json 里 scale 与 origin: manual 已保存（含滑块键盘操作）', async () => {
+  test.skip(noGpu(), NO_GPU_REASON)
   const dir = newSession()
   const win = await openEditor(dir)
   await ready(win)
@@ -324,6 +327,7 @@ test('改缩放倍数：project.json 里 scale 与 origin: manual 已保存（�
 })
 
 test('改背景、留白、光标大小：画面变化、已保存；关闭窗口重开仍在', async () => {
+  test.skip(noGpu(), NO_GPU_REASON)
   test.setTimeout(60000)
   const dir = newSession()
   const win = await openEditor(dir)
@@ -399,6 +403,7 @@ test('打不开录制：显示错误文字和「打开录制文件夹」', async
 })
 
 test('连续播放 5 秒的平均渲染帧率', async () => {
+  test.skip(noGpu(), NO_GPU_REASON)
   test.setTimeout(60000)
   const dir = newSession()
   const win = await openEditor(dir)

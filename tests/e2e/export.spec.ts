@@ -36,7 +36,7 @@ test.beforeAll(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'sr-export-'))
   mkdirSync(RESULTS, { recursive: true })
   app = await electron.launch({
-    args: [join(__dirname, '../../out/main/index.js'), isolatedUserData()],
+    args: [join(__dirname, '../../out/main/index.js'), ...isolatedUserData()],
     env: { ...process.env, ...isolatedLogEnv(), SCREENRECORDING_MEDIA_ROOTS: `${FIXTURE}${delimiter}${tmp}` }
   })
   win = await app.firstWindow()
