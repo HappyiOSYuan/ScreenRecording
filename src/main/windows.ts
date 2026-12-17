@@ -7,6 +7,7 @@ import { IPC, type HudDragEnd, type HudLayout, type HudMode, type HudOrientation
 import { EditorCloseGuard } from './editor/closeGuard'
 import {
   anchorFromBounds,
+  HUD_PAD,
   barBottomFromPointer,
   barSpan,
   clampBarBottom,
@@ -35,6 +36,16 @@ import { allowMediaRoot } from './media/protocol'
  */
 function protectFromCapture(win: BrowserWindow): void {
   if (process.platform === 'win32') win.setContentProtection(true)
+}
+
+/**
+ * 设置控制条窗口 bounds。Windows 上 Electron 在两台缩放比例不同的显示器之间用 setBounds 移动窗口时，
+ * 第一次可能按旧显示器的缩放换算出错误的尺寸/位置：目标位置所在显示器的缩放与窗口当前所在的不同，就再设置一次。
+ */
+function setHudBounds(win: BrowserWindow, r: Electron.Rectangle): void {
+  const from = process.platform === 'win32' ? screen.getDisplayMatching(win.getBounds()).scaleFactor : 0
+  win.setBounds(r)
+  if (process.platform === 'win32' && screen.getDisplayMatching(r).scaleFactor !== from) win.setBounds(r)
 }
 
 export type ViewName = 'hud' | 'countdown' | 'editor' | 'permissions'
@@ -276,7 +287,8 @@ export class Windows {
     else if (this.hudCardMainWidth > 0) this.hudRecordingExtra = Math.max(this.hudRecordingExtra, layout.mainWidth - this.hudCardMainWidth)
     const size = windowSize(layout.width, layout.height)
     if (layout.mode === 'card') this.hudCardSize = size
-    win.setBounds(
+    setHudBounds(
+      win,
       placeHud({
         mode: layout.mode,
         anchor,
@@ -308,17 +320,25 @@ export class Windows {
       wa: display.workArea
     })
     this.hudBarShift = r.barShift
-    win.setBounds(r.rect)
+    setHudBounds(win, r.rect)
   }
 
   private reserveLeft(): number {
     return Math.max(RECORDING_RESERVE, this.hudRecordingExtra + 8)
   }
 
+  /** 渲染进程还没报告过布局（慢机器 / 窗口刚显示）时，长条宽度按窗口宽度减阴影留白估算，免得宽度为 0 时贴边判定全错。 */
+  private ensureMainWidth(win: BrowserWindow): void {
+    if (this.hudMainWidth > 0) return
+    this.hudMainWidth = Math.max(0, win.getBounds().width - HUD_PAD.x * 2)
+    if (this.hudMode !== 'recording' && this.hudCardMainWidth <= 0) this.hudCardMainWidth = this.hudMainWidth
+  }
+
   /** 拖动开始：记下横排的拖动基准（锚点）。 */
   private startHudDrag(): void {
     const win = this.getHud()
     if (!win) return
+    this.ensureMainWidth(win)
     if (isVertical(this.hudOrientation)) {
       this.hudDrag = { h0: { x: 0, bottom: 0 }, dx0: 0, dy0: 0 }
       return
@@ -387,7 +407,7 @@ export class Windows {
       display,
       reserveLeft: this.reserveLeft()
     })
-    win.setBounds(bounds)
+    setHudBounds(win, bounds)
     this.hudAnchor = anchorFromBounds(this.hudMode, bounds, this.hudMainWidth, display.id)
     if (switched) this.sendPlacement()
   }
@@ -397,6 +417,7 @@ export class Windows {
     const win = this.getHud()
     this.hudDrag = null
     if (!win) return { edge: 'none', distance: 0 }
+    this.ensureMainWidth(win)
     if (isVertical(this.hudOrientation)) {
       const side = sideOf(this.hudOrientation)
       this.lastHudDragEnd = { edge: side ?? 'none', distance: VERTICAL_MARGIN, orientation: this.hudOrientation }
@@ -407,7 +428,8 @@ export class Windows {
     let anchor: HudAnchor | null = anchorFromBounds(this.hudMode, b, this.hudMainWidth, display.id)
     if (shouldSnapToDefault(anchor, this.hudMode, display.workArea, this.hudMainWidth)) {
       anchor = null
-      win.setBounds(
+      setHudBounds(
+        win,
         placeHud({ mode: this.hudMode, anchor: null, size: b, mainWidth: this.hudMainWidth, display, reserveLeft: this.reserveLeft() })
       )
     }
@@ -427,6 +449,7 @@ export class Windows {
   showHud(focus = false): void {
     const win = this.createHud()
     if (!win.isVisible()) {
+      protectFromCapture(win) // 内容保护是窗口属性，每次显示前再确认一次（横竖切换 / 改尺寸 / 隐藏后再显示都不应丢失）
       this.hudAnchor = null
       this.hudVAnchor = null
       this.hudBarShift = 0
@@ -440,14 +463,17 @@ export class Windows {
     this.hudAnchor = anchor
     // 显示器切换、程序坞大小/位置变化后位置会变：默认位置每次对准鼠标所在显示器的 workArea
     const display = anchor ? this.hudDisplay() : this.cursorDisplay()
-    win.setBounds(placeHud({
+    setHudBounds(
+      win,
+      placeHud({
         mode: this.hudMode,
         anchor,
         size: b,
         mainWidth: this.hudMainWidth || b.width - 96,
         display,
         reserveLeft: this.reserveLeft()
-      }))
+      })
+    )
     if (focus) {
       win.show()
       win.focus()

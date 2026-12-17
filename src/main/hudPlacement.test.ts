@@ -282,3 +282,45 @@ describe('吸附回默认位置', () => {
     expect(shouldSnapToDefault({ ...base, x: base.x - 200 }, 'recording', wa, main)).toBe(false)
   })
 })
+
+// Windows：任务栏在左 / 上 / 右时 workArea 的 x、y 不为 0（已扣除任务栏），所有判定都按 workArea 算
+describe('workArea.x ≠ 0（任务栏在左，宽 48）', () => {
+  const taskbarLeft = { x: 48, y: 0, width: 1872, height: 1080 }
+  const d: DisplayLite = { id: 1, workArea: taskbarLeft }
+  it('默认位置：水平居中于 workArea，不压任务栏', () => {
+    const size = windowSize(676, 52)
+    const r = placeHud({ mode: 'card', anchor: null, size, mainWidth: 676, display: d })
+    expect(r.x + r.width / 2).toBe(taskbarLeft.x + taskbarLeft.width / 2)
+    expect(r.x).toBeGreaterThanOrEqual(taskbarLeft.x)
+    expect(r.y + r.height).toBe(taskbarLeft.y + taskbarLeft.height)
+  })
+  it('贴左：离边距离从 workArea.x 起算', () => {
+    expect(edgeProximity({ left: 48 + 10, right: 700 }, taskbarLeft)).toEqual({ edge: 'left', distance: 10 })
+    expect(edgeProximity({ left: 10, right: 700 }, taskbarLeft).distance).toBe(0)
+  })
+  it('朝向：指针离 workArea 左边（不是屏幕 0）≤ 64 才竖排', () => {
+    expect(nextOrientation('horizontal', 48 + 60, taskbarLeft)).toBe('vertical-left')
+    expect(nextOrientation('horizontal', 48 + 100, taskbarLeft)).toBe('horizontal')
+    expect(nextOrientation('horizontal', 20, taskbarLeft)).toBe('vertical-left')
+  })
+  it('竖排：贴左窗口左边 = workArea.x；贴右窗口右边 = workArea 右边', () => {
+    const size = verticalWindowSize(350, 323)
+    const l = placeVertical({ side: 'left', bottom: 600, barHeight: 323, barOffset: 0, size, wa: taskbarLeft })
+    expect(l.rect.x).toBe(48)
+    expect(VPAD.outer).toBe(VERTICAL_MARGIN)
+    const r = placeVertical({ side: 'right', bottom: 600, barHeight: 323, barOffset: 0, size, wa: taskbarLeft })
+    expect(r.rect.x + r.rect.width).toBe(48 + 1872)
+  })
+  it('任务栏在上（workArea.y = 48）：竖排长条上下不越过 workArea', () => {
+    const topBar = { x: 0, y: 48, width: 1920, height: 1032 }
+    const size = verticalWindowSize(350, 323)
+    const r = placeVertical({ side: 'left', bottom: 10, barHeight: 323, barOffset: 0, size, wa: topBar })
+    expect(r.rect.y).toBeGreaterThanOrEqual(48)
+    expect(r.bottom - 323).toBeGreaterThanOrEqual(48 + VERTICAL_MARGIN)
+  })
+  it('吸附回默认位置按 workArea 的底边与中心算', () => {
+    const a = defaultAnchor('card', taskbarLeft, 1, 676)
+    expect(shouldSnapToDefault({ ...a, x: a.x + 40, bottom: a.bottom - 10 }, 'card', taskbarLeft, 676)).toBe(true)
+    expect(shouldSnapToDefault({ ...a, x: a.x + 200 }, 'card', taskbarLeft, 676)).toBe(false)
+  })
+})

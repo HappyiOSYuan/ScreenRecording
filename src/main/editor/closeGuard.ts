@@ -2,9 +2,10 @@
 import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { APP_NAME } from '@shared/app'
 import { IPC, type EditorReportPayload } from '@shared/ipc'
 import { log } from '../logger'
-import { decideClose, isInsideRoot, promptFor, resolveTestChoice, type CloseChoice, type EditorReport } from './closePolicy'
+import { decideClose, editorTitle, isInsideRoot, promptFor, resolveTestChoice, type CloseChoice, type EditorReport } from './closePolicy'
 
 const SAVE_TIMEOUT_MS = 5000
 const CLOSE_WAIT_MS = 3000
@@ -51,6 +52,7 @@ export class EditorCloseGuard {
       allowClose: false
     }
     this.entries.set(win, entry)
+    this.updateTitle(win, entry)
     win.on('close', (e) => {
       if (entry.allowClose) return
       const kind = decideClose(entry.openedAsNew, entry.report)
@@ -74,6 +76,13 @@ export class EditorCloseGuard {
     if (!win || !entry) return
     entry.report = { ready: !!r.ready, dirty: !!r.dirty, persisted: !!r.persisted, exporting: !!r.exporting }
     if (process.platform === 'darwin' && !win.isDestroyed()) win.setDocumentEdited(entry.report.dirty)
+    this.updateTitle(win, entry)
+  }
+
+  /** Windows：标题带录制名与未保存标记（mac 保持原样，不改标题）。 */
+  private updateTitle(win: BrowserWindow, entry: Entry): void {
+    if (process.platform !== 'win32' || win.isDestroyed()) return
+    win.setTitle(editorTitle(process.platform, APP_NAME, basename(entry.dir), entry.report.dirty))
   }
 
   private async ask(win: BrowserWindow, entry: Entry, kind: 'new' | 'dirty'): Promise<void> {
@@ -86,6 +95,8 @@ export class EditorCloseGuard {
         win.show()
         const r = await dialog.showMessageBox(win, {
           type: 'warning',
+          // Windows：按钮显示为普通按钮（不是命令链接），标题栏写应用名；mac 的 sheet 不需要
+          ...(process.platform === 'win32' ? { noLink: true, title: APP_NAME } : {}),
           message: prompt.message,
           detail: prompt.detail,
           buttons: prompt.buttons,
