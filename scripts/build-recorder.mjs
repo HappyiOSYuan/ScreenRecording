@@ -8,10 +8,12 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const pkg = join(root, 'native', 'recorder')
 const dest = join(root, 'resources', 'bin', 'sck-recorder')
 
-execFileSync('swift', ['build', '-c', 'release'], { cwd: pkg, stdio: 'inherit' })
+execFileSync('swift', ['build', '-c', 'release', '--arch', 'arm64', '--arch', 'x86_64'], { cwd: pkg, stdio: 'inherit' })
 mkdirSync(dirname(dest), { recursive: true })
-copyFileSync(join(pkg, '.build', 'release', 'sck-recorder'), dest)
+copyFileSync(join(pkg, '.build', 'out', 'Products', 'Release', 'sck-recorder'), dest)
 execFileSync('codesign', ['--force', '-s', '-', '--identifier', 'com.screenrecording.recorder', dest], {
   stdio: 'inherit'
 })
+const archs = execFileSync('lipo', ['-archs', dest]).toString()
+if (!archs.includes('arm64') || !archs.includes('x86_64')) throw new Error(`sck-recorder 架构不全：${archs}`)
 process.stdout.write(`sck-recorder -> ${dest}\n`)
