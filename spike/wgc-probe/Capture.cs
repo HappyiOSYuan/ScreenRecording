@@ -47,7 +47,7 @@ namespace WgcProbe
         public ScreenCapture(IntPtr hmon, string mp4Path)
         {
             _hmon = hmon;
-            _mp4Path = mp4Path;
+            _mp4Path = mp4Path == null ? null : System.IO.Path.GetFullPath(mp4Path);
         }
 
         public void RequestSnapshot() { Interlocked.Exchange(ref _snapRequested, 1); SnapPixels = null; }
