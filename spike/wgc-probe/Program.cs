@@ -40,6 +40,33 @@ namespace WgcProbe
         }
     }
 
+    internal static class Err
+    {
+        public static string Describe(Exception ex)
+        {
+            string loc = "";
+            try
+            {
+                var st = new System.Diagnostics.StackTrace(ex, true);
+                var parts = new List<string>();
+                foreach (var f in st.GetFrames())
+                {
+                    string file = f.GetFileName();
+                    if (file != null && parts.Count < 3)
+                        parts.Add(Path.GetFileName(file) + ":" + f.GetFileLineNumber() + " " + (f.GetMethod() != null ? f.GetMethod().Name : "?"));
+                }
+                if (parts.Count == 0 && st.FrameCount > 0)
+                {
+                    var f0 = st.GetFrame(0);
+                    parts.Add((f0.GetMethod() != null ? f0.GetMethod().DeclaringType + "." + f0.GetMethod().Name : "?") + " IL" + f0.GetILOffset());
+                }
+                loc = " @ " + string.Join(" < ", parts);
+            }
+            catch (Exception) { }
+            return ex.GetType().Name + ": " + ex.Message + loc;
+        }
+    }
+
     internal sealed class Report
     {
         private readonly List<string> _lines = new List<string>();
@@ -73,7 +100,7 @@ namespace WgcProbe
 
             AppDomain.CurrentDomain.UnhandledException += (s, e) =>
             {
-                R.Item("未处理的异常", "失败", e.ExceptionObject.ToString().Replace("\r", " ").Replace("\n", " "));
+                R.Item("未处理的异常", "失败", (e.ExceptionObject is Exception ee ? Err.Describe(ee) : e.ExceptionObject.ToString()));
                 WriteReport();
             };
 
@@ -109,7 +136,7 @@ namespace WgcProbe
             try
             {
                 try { new ProbeRun(_host, R, _outDir, _ci).Run(); }
-                catch (Exception ex) { R.Item("主流程", "失败", ex.GetType().Name + ": " + ex.Message); }
+                catch (Exception ex) { R.Item("主流程", "失败", Err.Describe(ex)); }
             }
             finally
             {
@@ -174,7 +201,7 @@ namespace WgcProbe
         private void Safe(string name, Action a)
         {
             try { a(); }
-            catch (Exception ex) { R.Item(name, "失败", ex.GetType().Name + ": " + ex.Message); }
+            catch (Exception ex) { R.Item(name, "失败", Err.Describe(ex)); }
         }
 
         // ---------- 1. 系统信息 ----------
@@ -243,6 +270,7 @@ namespace WgcProbe
             int cursorSamples = 0;
             double cursorFirst = 0, cursorLast = 0;
             ColorForm mag = null;
+            Form inputForm = null;
             bool affinityOk = false;
             string affinityErr = "";
             System.Media.SoundPlayer tone = null;
@@ -271,7 +299,7 @@ namespace WgcProbe
                 Safe("麦克风录制启动", mic.Start);
 
                 try { cap.Start(); captureStarted = true; }
-                catch (Exception ex) { captureErr = ex.GetType().Name + ": " + ex.Message; }
+                catch (Exception ex) { captureErr = Err.Describe(ex); }
 
                 try { tone = SineTone.Create(seconds + 1); tone.Play(); } catch (Exception ex) { R.Line("  播放正弦波失败: " + ex.Message); }
 
@@ -307,6 +335,21 @@ namespace WgcProbe
                 Say(">>> 现在开始录制 " + seconds + " 秒：请移动鼠标、点几下、在任意输入框里打几个字 <<<");
                 if (_ci)
                 {
+                    _host.Invoke(new Action(() =>
+                    {
+                        try
+                        {
+                            inputForm = new Form { Text = "probe-input", StartPosition = FormStartPosition.Manual, Location = new Point(pb.X + 20, pb.Y + 20), Size = new Size(360, 90), TopMost = true };
+                            var tb = new TextBox { Dock = DockStyle.Fill };
+                            inputForm.Controls.Add(tb);
+                            inputForm.Show();
+                            inputForm.Activate();
+                            Native.SetForegroundWindow(inputForm.Handle);
+                            tb.Focus();
+                        }
+                        catch (Exception ex) { R.Line("  CI 输入窗口创建失败: " + Err.Describe(ex)); }
+                    }));
+                    Thread.Sleep(300);
                     simThread = new Thread(() => Simulate(pb)) { IsBackground = true };
                     simThread.Start();
                 }
@@ -328,7 +371,7 @@ namespace WgcProbe
                 try { _keyQueue.CompleteAdding(); caretThread?.Join(3000); } catch (Exception) { }
                 try { simThread?.Join(3000); } catch (Exception) { }
                 try { _host.Invoke(new Action(RemoveHooks)); } catch (Exception) { }
-                try { _host.Invoke(new Action(() => { if (mag != null) { mag.Close(); mag.Dispose(); } })); } catch (Exception) { }
+                try { _host.Invoke(new Action(() => { if (mag != null) { mag.Close(); mag.Dispose(); } if (inputForm != null) { inputForm.Close(); inputForm.Dispose(); } })); } catch (Exception) { }
             }
 
             // ---- 写文件 ----
@@ -604,14 +647,14 @@ namespace WgcProbe
                     Native.SetCursorPos(x, y);
                     if (clicks < 3 && e > 1 + clicks * 1.5)
                     {
+                        Native.SetCursorPos(pb.X + 200, pb.Y + 55); // 点在输入框上，保持焦点
                         Native.mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
                         Native.mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
                         clicks++;
                     }
                     if (keys < 3 && e > 2 + keys * 1.5)
                     {
-                        Native.keybd_event(0x41, 0, 0, UIntPtr.Zero);
-                        Native.keybd_event(0x41, 0, 2, UIntPtr.Zero);
+                        Native.SendKey((ushort)(0x41 + keys));
                         keys++;
                     }
                     Thread.Sleep(15);
@@ -634,7 +677,8 @@ namespace WgcProbe
                 int cx = rect.X + rect.Width / 2, cy = rect.Y + rect.Height / 2;
                 Native.SetCursorPos(cx, cy);
                 cap = new ScreenCapture(Native.MonitorFromPoint(new Native.POINT { X = pb.X + 1, Y = pb.Y + 1 }, 1), null);
-                cap.Start();
+                try { cap.Start(); }
+                catch (Exception ex) { R.Item("鼠标不在画面里", "失败", Err.Describe(ex)); cap = null; return; }
                 for (int i = 0; i < 10; i++) { Native.SetCursorPos(cx, cy); Thread.Sleep(80); }
                 cap.RequestSnapshot();
                 for (int i = 0; i < 40 && cap.SnapPixels == null && cap.SnapError == null; i++) Thread.Sleep(50);

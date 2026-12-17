@@ -35,6 +35,27 @@ namespace WgcProbe
             public RECT rcCaret;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+
+        [StructLayout(LayoutKind.Explicit, Size = 40)]
+        public struct INPUT
+        {
+            [FieldOffset(0)] public uint type;
+            [FieldOffset(8)] public KEYBDINPUT ki;
+        }
+
+        [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
+        [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        public static bool SendKey(ushort vk)
+        {
+            var a = new INPUT[2];
+            a[0].type = 1; a[0].ki.wVk = vk;
+            a[1].type = 1; a[1].ki.wVk = vk; a[1].ki.dwFlags = 2;
+            return SendInput(2, a, System.Runtime.InteropServices.Marshal.SizeOf<INPUT>()) == 2;
+        }
+
         public delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);
         public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 

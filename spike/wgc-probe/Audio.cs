@@ -93,7 +93,7 @@ namespace WgcProbe
                              hr == 0x8889000A ? "设备被其他程序独占" : "";
                 return "HRESULT 0x" + hr.ToString("X8") + " " + why;
             }
-            return ex.GetType().Name + ": " + ex.Message;
+            return Err.Describe(ex);
         }
 
         private void Run()
