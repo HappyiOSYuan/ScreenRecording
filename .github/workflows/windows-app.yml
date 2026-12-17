@@ -58,7 +58,9 @@ jobs:
       - name: e2e
         id: e2e
         continue-on-error: true
-        run: npx playwright test
+        env:
+          SR_CI_NO_GPU: '1' # runner 没有 GPU：依赖渲染/编码速度的用例会 skip（原因写在用例里）
+        run: npx playwright test --workers=1
 
       # 主进程日志：启动失败（没有窗口）时靠它定位
       - name: main process log (last 40 lines)

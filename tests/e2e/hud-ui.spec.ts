@@ -27,7 +27,7 @@ test.afterEach(async () => {
 
 async function launch(mode: string): Promise<void> {
   app = await electron.launch({
-    args: [ROOT, isolatedUserData()],
+    args: [ROOT, ...isolatedUserData()],
     env: {
       ...process.env,
       ...isolatedLogEnv(),

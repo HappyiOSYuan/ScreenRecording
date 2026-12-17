@@ -10,7 +10,7 @@ let app: ElectronApplication
 let win: Page
 
 test.beforeAll(async () => {
-  app = await electron.launch({ args: [join(__dirname, '../../out/main/index.js'), isolatedUserData()], env: { ...(process.env as Record<string, string>), ...isolatedLogEnv() } })
+  app = await electron.launch({ args: [join(__dirname, '../../out/main/index.js'), ...isolatedUserData()], env: { ...(process.env as Record<string, string>), ...isolatedLogEnv() } })
   win = await app.firstWindow()
   await app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows()[0].setContentSize(1920, 1080)

@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'no
 import { tmpdir } from 'node:os'
 import { basename, delimiter, join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { isolatedLogEnv, isolatedUserData } from './userData'
+import { isolatedLogEnv, isolatedUserData, noGpu, NO_GPU_REASON } from './userData'
 
 const PAGE = join(__dirname, '../../out/renderer/index.html')
 const PRELOAD = join(__dirname, '../../out/preload/index.js')
@@ -32,7 +32,7 @@ test.beforeAll(async () => {
   mkdirSync(outDir, { recursive: true })
   mkdirSync(RESULTS, { recursive: true })
   app = await electron.launch({
-    args: [APP_ROOT, isolatedUserData()],
+    args: [APP_ROOT, ...isolatedUserData()],
     env: {
       ...process.env,
       ...isolatedLogEnv(),
@@ -141,6 +141,7 @@ async function openDialog(page: Page): Promise<void> {
 }
 
 test('导出（浅色）：13 选择规格 → 14 导出中 → 15 完成，文件存在；弹窗期间编辑器不可操作', async () => {
+  test.skip(noGpu(), NO_GPU_REASON)
   test.setTimeout(90000)
   const { dir, out } = newSession()
   const win = await openEditor(dir)
@@ -182,6 +183,7 @@ test('导出（浅色）：13 选择规格 → 14 导出中 → 15 完成，文�
 })
 
 test('导出（深色）：原始分辨率；写入失败（ENOSPC）→ 16 失败文案 + 无残留文件 → 重试成功', async () => {
+  test.skip(noGpu(), NO_GPU_REASON)
   test.setTimeout(120000)
   const { dir, out } = newSession()
   const win = await openEditor(dir)
@@ -243,6 +245,7 @@ test('取消导出：回到选择规格，没有残留文件；导出中关闭�
 })
 
 test('壁纸背景导出：成片背景不是黑底', async () => {
+  test.skip(noGpu(), NO_GPU_REASON)
   test.setTimeout(90000)
   const { dir, out } = newSession()
   const win = await openEditor(dir)
