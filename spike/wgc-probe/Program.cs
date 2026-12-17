@@ -52,8 +52,11 @@ namespace WgcProbe
                 foreach (var f in st.GetFrames())
                 {
                     string file = f.GetFileName();
-                    if (file != null && parts.Count < 3)
-                        parts.Add(Path.GetFileName(file) + ":" + f.GetFileLineNumber() + " " + (f.GetMethod() != null ? f.GetMethod().Name : "?"));
+                    if (parts.Count >= 3) break;
+                    var m = f.GetMethod();
+                    string mn = m != null ? (m.DeclaringType != null ? m.DeclaringType.Name + "." : "") + m.Name : "?";
+                    if (file != null) parts.Add(Path.GetFileName(file) + ":" + f.GetFileLineNumber() + " " + mn);
+                    else parts.Add(mn + " IL" + f.GetILOffset());
                 }
                 if (parts.Count == 0 && st.FrameCount > 0)
                 {
@@ -95,7 +98,7 @@ namespace WgcProbe
             for (int i = 0; i + 1 < args.Length; i++)
                 if (args[i] == "--out") baseDir = args[i + 1];
             string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-            _outDir = _ci && args.Contains("--out") ? baseDir : Path.Combine(baseDir, "结果-" + stamp);
+            _outDir = Path.GetFullPath(_ci && args.Contains("--out") ? baseDir : Path.Combine(baseDir, "结果-" + stamp)); // 统一成反斜杠绝对路径，WinRT 不接受 '/' 
             try { Directory.CreateDirectory(_outDir); } catch (Exception ex) { Console.WriteLine("无法创建结果文件夹: " + ex.Message); return 2; }
 
             AppDomain.CurrentDomain.UnhandledException += (s, e) =>
