@@ -40,9 +40,19 @@ async function launch(mode: string): Promise<void> {
 async function viewPage(view: string, timeout = 20000): Promise<Page> {
   const a = app as ElectronApplication
   const match = (p: Page): boolean => p.url().includes(`view=${view}`)
-  const found = a.windows().find(match)
-  if (found) return found
-  return a.waitForEvent('window', { predicate: match, timeout })
+  // 轮询窗口列表，不依赖「window」事件：窗口可能在调用前就已创建，但页面还没加载完 URL（事件已发过，等事件会白等）
+  const deadline = Date.now() + timeout
+  for (;;) {
+    const found = a.windows().find(match)
+    if (found) return found
+    if (Date.now() > deadline) {
+      const main = await a.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().map((w) => `${w.isVisible() ? 'V' : 'h'} ${w.webContents.getURL()}`)
+      ).catch((e: unknown) => [`evaluate 失败 ${String(e)}`])
+      throw new Error(`等不到 view=${view} 的窗口（${timeout}ms）；Playwright 窗口 ${JSON.stringify(a.windows().map((p) => p.url()))}；主进程窗口 ${JSON.stringify(main)}`)
+    }
+    await new Promise((r) => setTimeout(r, 100))
+  }
 }
 
 /** 浅色 + 深色各截一张；背景垫一块桌面色，透明窗口的阴影才看得出来。 */

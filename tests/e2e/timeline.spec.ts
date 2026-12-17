@@ -61,7 +61,7 @@ test.afterEach(async () => {
 })
 
 test.afterAll(async () => {
-  await app.close()
+  await app?.close()
   rmSync(tmp, { recursive: true, force: true })
 })
 

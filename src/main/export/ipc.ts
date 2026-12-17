@@ -1,6 +1,6 @@
 // 导出输出文件的写入：渲染进程里的编码器按 position 把字节写进来（MP4 封装会回头改文件头）。
 import { open, unlink, type FileHandle } from 'node:fs/promises'
-import { isAbsolute, join, resolve, sep } from 'node:path'
+import { delimiter, isAbsolute, join, resolve, sep } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { IPC } from '@shared/ipc'
 import { log } from '../logger'
@@ -25,7 +25,7 @@ const devOnly = (name: string): string | undefined => (app.isPackaged ? undefine
 
 function devAllowedRoots(): string[] {
   const extra = devOnly('SCREENRECORDING_MEDIA_ROOTS')
-  return extra ? extra.split(':').filter(Boolean).map((d) => resolve(d)) : []
+  return extra ? extra.split(delimiter).filter(Boolean).map((d) => resolve(d)) : []
 }
 
 function isApproved(path: string): boolean {

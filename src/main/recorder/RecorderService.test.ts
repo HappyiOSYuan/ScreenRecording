@@ -110,6 +110,72 @@ describe('一次性命令', () => {
       expect(c[1]).not.toContain('--thumbnails')
     })
 
+    const isAlive = (pid: number): boolean => {
+      try {
+        process.kill(pid, 0)
+        return true
+      } catch {
+        return false
+      }
+    }
+    const pidsOf = (file: string): number[] =>
+      readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(Number)
+
+    it('list 超时后子进程必须被结束（fake 忽略 SIGTERM，要靠 SIGKILL 兜底），不留孤儿', async () => {
+      const pids = join(root, 'pids')
+      const svc = make('list-hang', {
+        listTimeoutMs: 300,
+        fallbackDisplays: () => [],
+        env: { ...process.env, FAKE_RECORDER_MODE: 'list-hang', FAKE_RECORDER_LIST_HANG: 'always', FAKE_RECORDER_PID_FILE: pids }
+      })
+      const t0 = Date.now()
+      await svc.listSources(join(root, 'thumbs'))
+      const list = pidsOf(pids)
+      expect(list).toHaveLength(2) // 带缩略图一次 + 不带缩略图重试一次
+      expect(list.some(isAlive)).toBe(false)
+      // 每次超时：300ms + SIGTERM 无效后的 1s 宽限
+      expect(Date.now() - t0).toBeGreaterThanOrEqual(2400)
+    })
+
+    it('shutdown() 结束正在运行的 list 子进程', async () => {
+      const pids = join(root, 'pids')
+      const svc = make('list-hang', {
+        listTimeoutMs: 60000,
+        env: { ...process.env, FAKE_RECORDER_MODE: 'list-hang', FAKE_RECORDER_LIST_HANG: 'always', FAKE_RECORDER_PID_FILE: pids }
+      })
+      const pending = svc.listSources(join(root, 'thumbs')).catch(() => undefined)
+      await new Promise((res) => setTimeout(res, 500))
+      const [pid] = pidsOf(pids)
+      expect(isAlive(pid)).toBe(true)
+      await svc.shutdown(300)
+      expect(isAlive(pid)).toBe(false)
+      await pending
+    }, 15000)
+
+    it('killNow() 同步结束正在运行的 list 子进程', async () => {
+      const pids = join(root, 'pids')
+      const svc = make('list-hang', {
+        listTimeoutMs: 60000,
+        env: { ...process.env, FAKE_RECORDER_MODE: 'list-hang', FAKE_RECORDER_LIST_HANG: 'always', FAKE_RECORDER_PID_FILE: pids }
+      })
+      const pending = svc.listSources(join(root, 'thumbs')).catch(() => undefined)
+      await new Promise((res) => setTimeout(res, 500))
+      const [pid] = pidsOf(pids)
+      svc.killNow()
+      await pending
+      expect(isAlive(pid)).toBe(false)
+    }, 15000)
+
+    it('shutdown() 结束正在录制的 record 子进程', async () => {
+      const pids = join(root, 'pids')
+      const svc = make('stop-deaf', { env: { ...process.env, FAKE_RECORDER_MODE: 'stop-deaf', FAKE_RECORDER_PID_FILE: pids } })
+      await svc.start(display)
+      const pid = pidsOf(pids).at(-1) as number
+      expect(isAlive(pid)).toBe(true)
+      await svc.shutdown(300)
+      expect(isAlive(pid)).toBe(false)
+    }, 15000)
+
     it('两次都超时 → 降级列表，子进程都被 kill', async () => {
       const calls = join(root, 'calls')
       const svc = make('list-hang', {

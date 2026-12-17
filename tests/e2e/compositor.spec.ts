@@ -17,7 +17,7 @@ test.beforeAll(async () => {
 })
 
 test.afterAll(async () => {
-  await app.close()
+  await app?.close()
 })
 
 async function openScene(scene: string): Promise<void> {

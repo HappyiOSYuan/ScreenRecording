@@ -31,6 +31,24 @@ function spawnRecorder(binaryPath: string, args: string[], options: SpawnOptions
   return spawn(binaryPath, args, options)
 }
 
+/** list 超时后，SIGTERM 到 SIGKILL 之间给的宽限 */
+const LIST_KILL_GRACE_MS = 1000
+
+/** 先 SIGTERM，graceMs 后还没退出就 SIGKILL；子进程退出后 resolve。 */
+function terminateChild(child: ChildProcess, graceMs: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) return resolve()
+    const killTimer = setTimeout(() => {
+      child.kill('SIGKILL')
+    }, graceMs)
+    child.once('close', () => {
+      clearTimeout(killTimer)
+      resolve()
+    })
+    child.kill('SIGTERM')
+  })
+}
+
 export interface RecorderLogger {
   info(message: string): void
   warn(message: string): void
@@ -125,6 +143,8 @@ export class RecorderService extends EventEmitter {
   private lastSources: SourceList | null = null
   /** 正在运行的 list 子进程（list 与 record 永不并发） */
   private listChild: ChildProcess | null = null
+  /** shutdown() 之后不再启动任何一次性命令（否则 list 被结束后会重试，又留下新进程） */
+  private closing = false
   private listClosed: Promise<void> | null = null
   /** 倒计时等「马上要录」的阶段：状态仍是 idle，但也不允许跑 list */
   private listLocks = 0
@@ -158,6 +178,7 @@ export class RecorderService extends EventEmitter {
   /** 运行录制程序的一次性命令，返回 stdout 里最后一行 JSON。 */
   private runOnce(args: string[], timeoutMs?: number): Promise<Record<string, unknown>> {
     return new Promise((resolve, reject) => {
+      if (this.closing) return reject(new Error('录制服务正在退出'))
       const child = spawnRecorder(this.opts.binaryPath, args, {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: this.opts.env ?? process.env
@@ -185,7 +206,8 @@ export class RecorderService extends EventEmitter {
       if (timeoutMs !== undefined) {
         timer = setTimeout(() => {
           timedOut = true
-          child.kill('SIGKILL')
+          // 超时必须结束子进程，否则它会一直占着系统的屏幕捕获：先 SIGTERM，1 秒后还没退出再 SIGKILL（Windows 上 kill 即终止）
+          void terminateChild(child, LIST_KILL_GRACE_MS)
         }, timeoutMs)
       }
       child.on('error', (e) => {
@@ -391,6 +413,38 @@ export class RecorderService extends EventEmitter {
         break
     }
     this.emit('event', ev)
+  }
+
+  // ---- 退出清理 ----
+
+  /**
+   * App 退出时同步调用（退出流程里等不了异步）：list 直接 SIGKILL；record 关 stdin 再 SIGTERM
+   *（协议里都等同 stop，录制程序会自己写完文件后退出）。
+   */
+  killNow(): void {
+    this.closing = true
+    this.listChild?.kill('SIGKILL')
+    const session = this.session
+    if (session && !session.closed) {
+      session.child.stdin?.end()
+      session.child.kill('SIGTERM')
+    }
+  }
+
+  /**
+   * App 退出前调用：结束所有还在运行的 list 和 record 子进程，不留孤儿。
+   * record 先关 stdin 再 SIGTERM（协议里都等同 stop，会正常写完文件）；宽限 graceMs 后仍在的 SIGKILL。
+   */
+  async shutdown(graceMs = 1500): Promise<void> {
+    this.closing = true
+    const pending: Promise<void>[] = []
+    if (this.listChild) pending.push(terminateChild(this.listChild, graceMs))
+    const session = this.session
+    if (session && !session.closed) {
+      session.child.stdin?.end()
+      pending.push(terminateChild(session.child, graceMs))
+    }
+    await Promise.all(pending)
   }
 
   // ---- 停止 ----

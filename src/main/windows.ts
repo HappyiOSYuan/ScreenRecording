@@ -7,7 +7,7 @@ import { IPC, type HudLayout, type HudMode, type RecorderStateInfo } from '@shar
 import { allowMediaRoot } from './media/protocol'
 
 /**
- * Windows 上让窗口不被录进画面（WGC 没有按进程排除，靠窗口的内容保护）。
+ * Windows 上让窗口不被录进画面（只用于 HUD 和倒计时；编辑器、权限窗口不设，否则用户截图/共享屏幕时它们会变黑。WGC 没有按进程排除，靠窗口的内容保护）。
  * mac 不能调：mac 靠录制程序的 --exclude-pid 排除，setContentProtection 会让窗口在 mac 截图里变黑。
  */
 function protectFromCapture(win: BrowserWindow): void {
@@ -341,7 +341,6 @@ export class Windows {
       title: APP_NAME,
       webPreferences: this.webPreferences()
     })
-    protectFromCapture(win)
     win.on('page-title-updated', (e) => e.preventDefault())
     this.editors.add(win)
     win.on('closed', () => {
@@ -373,7 +372,6 @@ export class Windows {
       backgroundColor: nativeTheme.shouldUseDarkColors ? '#161B24' : '#FFFFFF',
       webPreferences: this.webPreferences()
     })
-    protectFromCapture(win)
     win.on('page-title-updated', (e) => e.preventDefault())
     win.on('closed', () => {
       if (this.permissionsWin === win) this.permissionsWin = null
