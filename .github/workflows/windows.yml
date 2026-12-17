@@ -1,0 +1,75 @@
+name: windows-probe
+
+on:
+  push:
+    paths:
+      - 'spike/wgc-probe/**'
+      - '.github/workflows/windows.yml'
+  pull_request:
+    paths:
+      - 'spike/wgc-probe/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: spike/wgc-probe
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: build
+        run: dotnet build -c Release -warnaserror
+
+      - name: publish
+        run: dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o out
+
+      - name: zip
+        run: |
+          New-Item -ItemType Directory -Force -Path stage | Out-Null
+          Copy-Item out/wgc-probe.exe stage/
+          Copy-Item package/* stage/
+          Compress-Archive -Path stage/* -DestinationPath ScreenRecording-win-probe-w0.zip -Force
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path ScreenRecording-win-probe-w0.zip))
+          $names = $zip.Entries | ForEach-Object { $_.FullName }
+          $zip.Dispose()
+          $names
+          foreach ($n in @('wgc-probe.exe', '运行测试.bat', '说明.txt')) {
+            if ($names -notcontains $n) { throw "zip 里缺少或文件名乱码: $n" }
+          }
+
+      - name: upload zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-probe-w0
+          path: spike/wgc-probe/ScreenRecording-win-probe-w0.zip
+
+      - name: ci run
+        id: ci
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          New-Item -ItemType Directory -Force -Path ci-result | Out-Null
+          & ./out/wgc-probe.exe --ci --out "$PWD/ci-result"
+          "exit code: $LASTEXITCODE"
+
+      - name: print report
+        if: always()
+        run: |
+          if (Test-Path ci-result/report.txt) { Get-Content ci-result/report.txt -Encoding UTF8 } else { "没有生成 report.txt" }
+
+      - name: upload ci result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-probe-w0-ci-result
+          path: spike/wgc-probe/ci-result
+          if-no-files-found: ignore
