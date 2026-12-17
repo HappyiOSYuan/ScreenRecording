@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { decideClose, isInsideRoot, promptFor, resolveTestChoice, type EditorReport } from './closePolicy'
+import { decideClose, editorTitle, isInsideRoot, promptFor, resolveTestChoice, type EditorReport } from './closePolicy'
 
 const base: EditorReport = { ready: true, dirty: false, persisted: false, exporting: false }
 
@@ -37,6 +37,14 @@ describe('promptFor / resolveTestChoice', () => {
     expect(resolveTestChoice('delete', promptFor('new', 'x', 'darwin'))).toBe('delete')
     expect(resolveTestChoice('discard', promptFor('new', 'x', 'darwin'))).toBe('cancel')
     expect(resolveTestChoice(undefined, promptFor('new', 'x', 'darwin'))).toBeNull()
+  })
+})
+
+describe('editorTitle', () => {
+  it('Windows：录制名 - 应用名，未保存加 *；mac 保持应用名', () => {
+    expect(editorTitle('win32', 'ScreenRecording', '2026-01-01_10-00-00', false)).toBe('2026-01-01_10-00-00 - ScreenRecording')
+    expect(editorTitle('win32', 'ScreenRecording', '2026-01-01_10-00-00', true)).toBe('*2026-01-01_10-00-00 - ScreenRecording')
+    expect(editorTitle('darwin', 'ScreenRecording', 'x', true)).toBe('ScreenRecording')
   })
 })
 

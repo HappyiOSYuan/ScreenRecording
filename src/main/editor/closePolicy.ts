@@ -55,6 +55,15 @@ export function promptFor(kind: 'new' | 'dirty', name: string, platform: string)
   }
 }
 
+/**
+ * 编辑器窗口标题。mac 保持应用名（未保存状态由 setDocumentEdited 的圆点表示）；
+ * Windows 按记事本习惯：`<录制名> - ScreenRecording`，有未保存改动时前面加 `*`。
+ */
+export function editorTitle(platform: string, appName: string, recordingName: string, dirty: boolean): string {
+  if (platform !== 'win32') return appName
+  return `${dirty ? '*' : ''}${recordingName} - ${appName}`
+}
+
 /** 测试钩子给出的选择必须是该对话框里存在的按钮，否则当作取消（最保守）。 */
 export function resolveTestChoice(raw: string | undefined, prompt: PromptText): CloseChoice | null {
   if (!raw) return null

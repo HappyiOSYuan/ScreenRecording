@@ -449,6 +449,7 @@ button:focus-visible {
   gap: 4px;
   font-size: 11px;
   line-height: 1.2;
+  white-space: nowrap; /* Windows 微软雅黑下「选择窗口」等短标签不折行 */
 }
 .bar.v .mode-label {
   max-width: 56px;
@@ -476,6 +477,7 @@ button:focus-visible {
 .bar.v .timer {
   font-size: 12px;
   line-height: 1.15;
+  white-space: nowrap;
 }
 .bar.v .record {
   width: 64px;
@@ -483,6 +485,7 @@ button:focus-visible {
   padding: 0;
   font-size: 11px;
   line-height: 1.2;
+  white-space: nowrap;
 }
 .bar.v .record.live:not(.stopping) {
   font-size: 12px;
