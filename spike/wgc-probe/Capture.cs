@@ -88,8 +88,8 @@ namespace WgcProbe
                 if (hr < 0) throw new InvalidOperationException("RoGetActivationFactory 失败 0x" + hr.ToString("X8"));
                 Guid iidItem = new Guid("79C3F95B-31F7-4EC2-A464-632EF5D30760");
                 IntPtr itemPtr;
-                // IGraphicsCaptureItemInterop: 0-2 IUnknown, 3-5 IInspectable, 6 CreateForWindow, 7 CreateForMonitor
-                var fn = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, Guid*, IntPtr*, int>)Native.VTable(factory, 7);
+                // IGraphicsCaptureItemInterop 继承 IUnknown（windows.graphics.capture.interop.h）：0-2 IUnknown, 3 CreateForWindow, 4 CreateForMonitor
+                var fn = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, Guid*, IntPtr*, int>)Native.VTable(factory, 4);
                 hr = fn(factory, hmon, &iidItem, &itemPtr);
                 if (hr < 0) throw new InvalidOperationException("CreateForMonitor 失败 0x" + hr.ToString("X8"));
                 if (itemPtr == IntPtr.Zero) throw new InvalidOperationException("CreateForMonitor 返回空指针 hmon=" + hmon);

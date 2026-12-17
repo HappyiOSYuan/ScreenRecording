@@ -596,6 +596,7 @@ namespace WgcProbe
             ((delegate* unmanaged[Stdcall]<IntPtr, uint>)Native.VTable(o, 2))(o);
         }
 
+        // 依据 UIAutomationClient.h，四个接口都继承 IUnknown（槽 0-2），已在 CI 真机验证通过。
         // IUIAutomation.GetFocusedElement(slot 8) -> IUIAutomationElement.GetCurrentPattern(slot 16, TextPattern=10014)
         // -> IUIAutomationTextPattern.GetSelection(slot 5) -> TextRangeArray.get_Length(3)/GetElement(4)
         // -> TextRange.GetBoundingRectangles(slot 10)
