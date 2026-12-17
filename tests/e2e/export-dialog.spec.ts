@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'no
 import { tmpdir } from 'node:os'
 import { basename, delimiter, join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { isolatedUserData } from './userData'
+import { isolatedLogEnv, isolatedUserData } from './userData'
 
 const PAGE = join(__dirname, '../../out/renderer/index.html')
 const PRELOAD = join(__dirname, '../../out/preload/index.js')
@@ -35,6 +35,7 @@ test.beforeAll(async () => {
     args: [APP_ROOT, isolatedUserData()],
     env: {
       ...process.env,
+      ...isolatedLogEnv(),
       SCREENRECORDING_RECORDINGS_ROOT: join(tmp, 'rec'),
       // 输出目录也放进媒体根：壁纸用例要用 <video> 读回导出的文件
       SCREENRECORDING_MEDIA_ROOTS: `${join(tmp, 'rec')}${delimiter}${outDir}`,

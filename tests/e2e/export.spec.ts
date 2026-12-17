@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { isolatedUserData } from './userData'
+import { isolatedLogEnv, isolatedUserData } from './userData'
 
 const PAGE = join(__dirname, '../../out/renderer/index.html')
 const FIXTURE = join(__dirname, '../fixtures/rec-synthetic')
@@ -37,7 +37,7 @@ test.beforeAll(async () => {
   mkdirSync(RESULTS, { recursive: true })
   app = await electron.launch({
     args: [join(__dirname, '../../out/main/index.js'), isolatedUserData()],
-    env: { ...process.env, SCREENRECORDING_MEDIA_ROOTS: `${FIXTURE}${delimiter}${tmp}` }
+    env: { ...process.env, ...isolatedLogEnv(), SCREENRECORDING_MEDIA_ROOTS: `${FIXTURE}${delimiter}${tmp}` }
   })
   win = await app.firstWindow()
   win.on('pageerror', (e) => process.stderr.write(`[pageerror] ${e.message}\n`))

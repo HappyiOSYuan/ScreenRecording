@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { isolatedUserData } from './userData'
+import { isolatedLogEnv, isolatedUserData } from './userData'
 
 const PAGE = join(__dirname, '../../out/renderer/index.html')
 // 基准图比较阈值：同一机器上渲染应近乎一致，容许 0.2% 的像素因 GPU 抗锯齿不同
@@ -10,7 +10,7 @@ let app: ElectronApplication
 let win: Page
 
 test.beforeAll(async () => {
-  app = await electron.launch({ args: [join(__dirname, '../../out/main/index.js'), isolatedUserData()] })
+  app = await electron.launch({ args: [join(__dirname, '../../out/main/index.js'), isolatedUserData()], env: { ...(process.env as Record<string, string>), ...isolatedLogEnv() } })
   win = await app.firstWindow()
   await app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows()[0].setContentSize(1920, 1080)

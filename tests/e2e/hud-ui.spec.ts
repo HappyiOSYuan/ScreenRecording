@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { isolatedUserData } from './userData'
+import { isolatedLogEnv, isolatedUserData } from './userData'
 
 const ROOT = join(__dirname, '../..')
 const FAKE = join(__dirname, '../fixtures/fake-recorder.mjs')
@@ -30,6 +30,7 @@ async function launch(mode: string): Promise<void> {
     args: [ROOT, isolatedUserData()],
     env: {
       ...process.env,
+      ...isolatedLogEnv(),
       SCREENRECORDING_RECORDINGS_ROOT: join(tmp, 'rec'),
       SCREENRECORDING_RECORDER_BIN: FAKE,
       FAKE_RECORDER_MODE: mode,
