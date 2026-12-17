@@ -105,6 +105,8 @@ export class Windows {
     h0: { x: number; bottom: number }
     dx0: number
     dy0: number
+    /** 最近一次拖动请求的锚点（夹取之前）；吸附回默认位置按它判断，免得窄屏上被夹到边的位置恰好离中心 ≤ 80 而误吸附 */
+    requested?: { x: number; bottom: number }
   } | null = null
   /** 最近一次拖动结束的靠边信息（竖排布局预留） */
   lastHudDragEnd: HudDragEnd | null = null
@@ -397,6 +399,7 @@ export class Windows {
       x: drag.h0.x + (dx - drag.dx0),
       bottom: drag.h0.bottom + (dy - drag.dy0)
     }
+    drag.requested = anchor
     const barCenterX = this.hudMode === 'recording' ? anchor.x - this.hudMainWidth / 2 : anchor.x
     const display = ptrDisplay ?? screen.getDisplayNearestPoint({ x: Math.round(barCenterX), y: Math.round(anchor.bottom) })
     const bounds = placeHud({
@@ -415,6 +418,7 @@ export class Windows {
   /** 拖动结束：当前位置成为新锚点；横排松手时靠近默认位置则吸附回去。返回朝向与靠边信息。 */
   private endHudDrag(): HudDragEnd {
     const win = this.getHud()
+    const requested = this.hudDrag?.requested
     this.hudDrag = null
     if (!win) return { edge: 'none', distance: 0 }
     this.ensureMainWidth(win)
@@ -426,7 +430,7 @@ export class Windows {
     const b = win.getBounds()
     const display = screen.getDisplayMatching(b)
     let anchor: HudAnchor | null = anchorFromBounds(this.hudMode, b, this.hudMainWidth, display.id)
-    if (shouldSnapToDefault(anchor, this.hudMode, display.workArea, this.hudMainWidth)) {
+    if (shouldSnapToDefault(requested ? { ...anchor, ...requested } : anchor, this.hudMode, display.workArea, this.hudMainWidth)) {
       anchor = null
       setHudBounds(
         win,

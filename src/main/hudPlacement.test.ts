@@ -324,3 +324,18 @@ describe('workArea.x ≠ 0（任务栏在左，宽 48）', () => {
     expect(shouldSnapToDefault({ ...a, x: a.x + 200 }, 'card', taskbarLeft, 676)).toBe(false)
   })
 })
+
+describe('吸附按「请求的锚点」判断（窄屏 1024 宽）', () => {
+  const narrow = { x: 0, y: 0, width: 1024, height: 720 }
+  const def = defaultAnchor('card', narrow, 1, 676)
+  it('拖到最左：请求锚点远离默认 → 不吸附；即使夹取后的窗口离中心 ≤ 80', () => {
+    const size = windowSize(676, 52)
+    const clamped = placeHud({ mode: 'card', anchor: { x: -5000, bottom: def.bottom, displayId: 1 }, size, mainWidth: 676, display: { id: 1, workArea: narrow } })
+    const fromClamped = anchorFromBounds('card', clamped, 676, 1)
+    expect(shouldSnapToDefault(fromClamped, 'card', narrow, 676)).toBe(true) // 夹取后的位置会误判
+    expect(shouldSnapToDefault({ ...def, x: -5000 }, 'card', narrow, 676)).toBe(false) // 请求锚点不会
+  })
+  it('松手在默认附近 → 吸附', () => {
+    expect(shouldSnapToDefault({ ...def, x: def.x - 60, bottom: def.bottom - 10 }, 'card', narrow, 676)).toBe(true)
+  })
+})
