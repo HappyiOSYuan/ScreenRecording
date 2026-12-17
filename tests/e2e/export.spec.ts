@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { isolatedLogEnv, isolatedUserData } from './userData'
+import { isolatedLogEnv, isolatedUserData, noGpu, NO_GPU_REASON } from './userData'
 
 const PAGE = join(__dirname, '../../out/renderer/index.html')
 const FIXTURE = join(__dirname, '../fixtures/rec-synthetic')
@@ -81,6 +81,7 @@ test('media:// 拒绝允许目录之外的文件', async () => {
 })
 
 test('导出 1080p：时长、尺寸、帧率、音轨，并与预览逐帧一致', async () => {
+  test.skip(noGpu(), NO_GPU_REASON)
   test.setTimeout(180000)
   const file = out('export.mp4')
   const info = await call<undefined, ReturnType<Harness['info']>>((h) => h.info())
