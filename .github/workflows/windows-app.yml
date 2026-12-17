@@ -60,6 +60,14 @@ jobs:
         continue-on-error: true
         run: npx playwright test
 
+      # 主进程日志：启动失败（没有窗口）时靠它定位
+      - name: main process log (last 40 lines)
+        if: always()
+        run: |
+          $log = Join-Path $env:LOCALAPPDATA 'ScreenRecording\logs\main.log'
+          if (Test-Path $log) { Get-Content $log -Tail 40 -Encoding UTF8 } else { "没有 main.log: $log" }
+          if (Test-Path $log) { New-Item -ItemType Directory -Force -Path test-results | Out-Null; Copy-Item $log test-results/main.log }
+
       - name: upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -67,6 +75,7 @@ jobs:
           name: win-app-screenshots
           path: |
             test-results/**/*.png
+            test-results/main.log
           if-no-files-found: ignore
 
       # 打包：需要 W1 产出的 wgc-recorder artifact。拿不到就跳过，不算整个 CI 失败。

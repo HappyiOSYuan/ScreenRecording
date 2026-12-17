@@ -116,6 +116,8 @@ export async function exportVideo(opts: ExportOptions): Promise<ExportResult> {
   try {
     const videoTrack = await input.getPrimaryVideoTrack()
     if (!videoTrack) throw new Error('录制文件里没有视频轨')
+    // 编解码器不可用时必须明确失败，不能让编码器/解码器卡住导致界面一直停在「导出中」
+    if (!(await videoTrack.canDecode())) throw new Error('此电脑无法解码录制文件的视频（缺少 H.264 解码器）')
     const audioTracks = (await input.getAudioTracks()).slice(0, 2)
     const sink = new VideoSampleSink(videoTrack)
 
@@ -144,6 +146,9 @@ export async function exportVideo(opts: ExportOptions): Promise<ExportResult> {
     const hw = (await canEncodeVideo('avc', { width: out.w, height: out.h, bitrate, hardwareAcceleration: 'prefer-hardware' }))
       ? 'prefer-hardware'
       : 'no-preference'
+    if (hw === 'no-preference' && !(await canEncodeVideo('avc', { width: out.w, height: out.h, bitrate }))) {
+      throw new Error('此电脑不支持 H.264 视频编码（没有可用的硬件或软件编码器），无法导出')
+    }
     const videoSource = new CanvasSource(canvas, {
       codec: 'avc',
       bitrate,

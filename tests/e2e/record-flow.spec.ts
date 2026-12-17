@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { isolatedUserData } from './userData'
 
 // 以项目根目录启动（等同 electron .）：app.getAppPath() 才是项目根，录制程序的默认路径才对
 const MAIN = join(__dirname, '../..')
@@ -25,7 +26,7 @@ test.afterEach(async () => {
 
 async function launch(env: Record<string, string>): Promise<void> {
   app = await electron.launch({
-    args: [MAIN],
+    args: [MAIN, isolatedUserData()],
     env: {
       ...process.env,
       SCREENRECORDING_RECORDINGS_ROOT: join(tmp, 'rec'),
