@@ -1,0 +1,27 @@
+{
+  "displayID": 1,
+  "sizePoints": {
+    "w": 1280,
+    "h": 800
+  },
+  "sizePixels": {
+    "w": 2560,
+    "h": 1600
+  },
+  "scale": 2,
+  "fps": 60,
+  "showsCursor": false,
+  "codec": "h264",
+  "mode": "display",
+  "excludedApp": false,
+  "windowClosed": false,
+  "clickTap": true,
+  "clickEvents": 4,
+  "firstFramePTS": 12345.678,
+  "durationSec": 6,
+  "cursorSamples": 721,
+  "frames": 150,
+  "droppedBackpressure": 0,
+  "systemAudioSamples": 288000,
+  "micAudioSamples": 0
+}

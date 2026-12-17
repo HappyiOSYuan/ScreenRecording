@@ -1,0 +1,32 @@
+{
+  "audioDroppedBeforeFirstFrame" : 2,
+  "clockOffsetHostMinusUptime" : -1.833666829043068e-06,
+  "codec" : "h264",
+  "cursorSamples" : 1005,
+  "displayID" : 1,
+  "droppedBackpressure" : 0,
+  "firstAudioPTS" : {
+    "system" : 2344.43977
+  },
+  "firstFramePTS" : 2344.4202934999998,
+  "fps" : 60,
+  "frames" : 47,
+  "frameStatusCounts" : {
+    "0" : 47,
+    "1" : 269
+  },
+  "micAudioSamples" : 0,
+  "scale" : 2,
+  "showsCursor" : false,
+  "sizePixels" : {
+    "h" : 1600,
+    "w" : 2560
+  },
+  "sizePoints" : {
+    "h" : 800,
+    "w" : 1280
+  },
+  "systemAudioSamples" : 396480,
+  "wallClockStart" : "2026-12-17T01:04:58Z",
+  "wallClockStop" : "2026-12-17T01:05:06Z"
+}

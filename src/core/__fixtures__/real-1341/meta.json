@@ -1,0 +1,47 @@
+{
+  "audioDroppedBeforeFirstFrame" : 0,
+  "caretSamples" : 15,
+  "caretSources" : {
+    "ax" : 0,
+    "ime" : 15,
+    "marked" : 0
+  },
+  "clickEvents" : 10,
+  "clickTap" : true,
+  "clockOffsetHostMinusUptime" : -3.7506652006413788e-06,
+  "codec" : "h264",
+  "cursorSamples" : 1697,
+  "displayID" : 1,
+  "droppedBackpressure" : 0,
+  "durationSec" : 12.734603791999689,
+  "excludedApp" : false,
+  "firstAudioPTS" : {
+    "mic" : 18959.914187499999,
+    "system" : 18959.83883375
+  },
+  "firstFramePTS" : 18959.827946458001,
+  "fps" : 60,
+  "frames" : 412,
+  "frameStatusCounts" : {
+    "0" : 412,
+    "1" : 298
+  },
+  "keyEvents" : 24,
+  "micAudioSamples" : 606720,
+  "mode" : "window",
+  "scale" : 2,
+  "showsCursor" : false,
+  "sizePixels" : {
+    "h" : 1426,
+    "w" : 2560
+  },
+  "sizePoints" : {
+    "h" : 713,
+    "w" : 1280
+  },
+  "systemAudioSamples" : 608640,
+  "wallClockStart" : "2026-12-17T05:41:53Z",
+  "wallClockStop" : "2026-12-17T05:42:06Z",
+  "windowClosed" : false,
+  "windowID" : 213
+}

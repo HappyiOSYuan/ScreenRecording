@@ -1,0 +1,95 @@
+/* 设计 token：取自 DesignMockups/m1-full/handoff.md §2。
+   变量名沿用浅色名；深色主题（跟随系统）在同名变量上覆盖。 */
+:root {
+  color-scheme: light dark;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue',
+    sans-serif;
+  --font-mono: 'SF Mono', ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+  --bg-canvas: #f6f8fb;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f8fafc;
+  --bg-muted: #f1f5f9;
+  --bg-hover: #e2e8f0;
+  --border-default: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: #eef2ff;
+  --accent-border: #c7d2fe;
+  --accent-ink: #3730a3;
+  --accent-text: #4338ca;
+  --focus-ring: #4f46e5;
+  --accent-icon: #4f46e5;
+  --record-red: #d91b45;
+  --record-red-hover: #be123c;
+  --danger-bg: #fff1f2;
+  --danger-border: #fecdd3;
+  --danger-text: #be123c;
+  --success-bg: #dcfce7;
+  --success-text: #166534;
+  --warning-bg: #fef3c7;
+  --warning-text: #92400e;
+  --disabled-bg: #e2e8f0;
+  --disabled-text: #475569;
+  --switch-off: #94a3b8;
+  --slider-track: #cbd5e1;
+  --slider-fill: #4f46e5;
+  --segmented-track: #f1f5f9;
+  --segmented-active: #ffffff;
+  --overlay-border: rgba(15, 23, 42, 0.1);
+  --capsule-border: rgba(15, 23, 42, 0.14);
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 14px;
+  --radius-pill: 999px;
+
+  --shadow-popover: 0 18px 44px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --shadow-modal: 0 24px 56px rgba(15, 23, 42, 0.2), 0 2px 8px rgba(15, 23, 42, 0.08);
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-canvas: #0e1117;
+    --bg-surface: #161b24;
+    --bg-subtle: #1c2330;
+    --bg-muted: #232b3a;
+    --bg-hover: #333e52;
+    --border-default: #252c3b;
+    --border-strong: #333e52;
+    --text-primary: #f8fafc;
+    --text-secondary: #94a3b8;
+    --accent: #4f46e5;
+    --accent-hover: #4338ca;
+    --accent-soft: #262d4d;
+    --accent-border: #3b4577; /* handoff 未给深色值：由 --d-accent-soft 与 --d-accent-ring 推导 */
+    --accent-ink: #e0e7ff;
+    --accent-text: #c7d2fe;
+    --focus-ring: #818cf8;
+    --accent-icon: #818cf8;
+    --danger-bg: #3b1924;
+    --danger-border: #6e283b;
+    --danger-text: #fda4af;
+    --success-bg: #14532d; /* handoff 未给深色值：推导 */
+    --success-text: #bbf7d0;
+    --warning-bg: #422006;
+    --warning-text: #fcd34d;
+    --disabled-bg: #232b3a;
+    --disabled-text: #94a3b8;
+    --switch-off: #475569;
+    --slider-track: #333e52;
+    --slider-fill: #818cf8;
+    --segmented-track: #232b3a;
+    --segmented-active: #333e52;
+    --overlay-border: rgba(248, 250, 252, 0.1);
+    --capsule-border: rgba(248, 250, 252, 0.16);
+  }
+}
