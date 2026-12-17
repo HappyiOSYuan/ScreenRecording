@@ -53,7 +53,7 @@ const windowLabel = computed(() =>
 const panelVisible = computed(() => drawerOpen.value && (degraded.value || windows.value.length > 0))
 const micUnauthorized = computed(() => perms.value?.microphone === 'denied' || perms.value?.microphone === 'restricted')
 const showMicNotice = computed(() => mode.value === 'card' && (micNote.value || micUnauthorized.value))
-const screenMissing = computed(() => perms.value !== null && !perms.value.screen)
+const screenMissing = computed(() => window.api.platform !== 'win32' && perms.value !== null && !perms.value.screen)
 const canStart = computed(() => (source.value === 'display' ? displays.value.length > 0 : windowId.value !== null))
 
 /** 把录制程序的原始错误译成人话；原始信息已由主进程写日志 */

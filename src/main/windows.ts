@@ -6,6 +6,14 @@ import { APP_NAME } from '@shared/app'
 import { IPC, type HudLayout, type HudMode, type RecorderStateInfo } from '@shared/ipc'
 import { allowMediaRoot } from './media/protocol'
 
+/**
+ * Windows 上让窗口不被录进画面（WGC 没有按进程排除，靠窗口的内容保护）。
+ * mac 不能调：mac 靠录制程序的 --exclude-pid 排除，setContentProtection 会让窗口在 mac 截图里变黑。
+ */
+function protectFromCapture(win: BrowserWindow): void {
+  if (process.platform === 'win32') win.setContentProtection(true)
+}
+
 export type ViewName = 'hud' | 'countdown' | 'editor' | 'permissions'
 
 // 控制条窗口 = 内容 + 阴影留白（阴影 0 18px 44px）。窗口底边贴 workArea 底边，内容底边距 workArea 底部 24（仿 QuickTime / ⌘⇧5，程序坞之上）；
@@ -128,6 +136,7 @@ export class Windows {
       title: APP_NAME,
       webPreferences: this.webPreferences()
     })
+    protectFromCapture(win)
     win.setAlwaysOnTop(true, 'floating')
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
     win.on('page-title-updated', (e) => e.preventDefault())
@@ -293,6 +302,7 @@ export class Windows {
       webPreferences: this.webPreferences()
     })
     this.countdownWin = win
+    protectFromCapture(win)
     win.setAlwaysOnTop(true, 'screen-saver')
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
     win.setIgnoreMouseEvents(true)
@@ -331,6 +341,7 @@ export class Windows {
       title: APP_NAME,
       webPreferences: this.webPreferences()
     })
+    protectFromCapture(win)
     win.on('page-title-updated', (e) => e.preventDefault())
     this.editors.add(win)
     win.on('closed', () => {
@@ -362,6 +373,7 @@ export class Windows {
       backgroundColor: nativeTheme.shouldUseDarkColors ? '#161B24' : '#FFFFFF',
       webPreferences: this.webPreferences()
     })
+    protectFromCapture(win)
     win.on('page-title-updated', (e) => e.preventDefault())
     win.on('closed', () => {
       if (this.permissionsWin === win) this.permissionsWin = null
@@ -375,8 +387,9 @@ export class Windows {
 
   createTray(handlers: TrayHandlers): void {
     const dir = app.isPackaged ? join(process.resourcesPath, 'tray') : join(app.getAppPath(), 'resources', 'tray')
-    const icon = nativeImage.createFromPath(join(dir, 'trayTemplate.png'))
-    icon.setTemplateImage(true)
+    // mac：单色 template 图标（随菜单栏明暗着色）；Windows：彩色图标（trayWin.png 16px + trayWin@2x.png 32px）
+    const icon = nativeImage.createFromPath(join(dir, process.platform === 'win32' ? 'trayWin.png' : 'trayTemplate.png'))
+    if (process.platform !== 'win32') icon.setTemplateImage(true)
     const tray = new Tray(icon)
     tray.setToolTip(APP_NAME)
     tray.on('click', () => handlers.onToggleHud())
@@ -407,6 +420,7 @@ export class Windows {
 
   /** Dock 图标右键菜单（菜单栏图标被挤掉时的备用入口）。 */
   createDockMenu(handlers: Pick<TrayHandlers, 'onStartRecording' | 'onOpenFolder'>): void {
+    if (process.platform !== 'darwin') return
     app.dock?.setMenu(
       Menu.buildFromTemplate([
         { label: '开始录制', click: () => handlers.onStartRecording() },

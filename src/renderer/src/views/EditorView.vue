@@ -13,6 +13,7 @@ import UiButton from '../components/ui/UiButton.vue'
 import UiIcon from '../components/ui/UiIcon.vue'
 import { createAutosave } from '../editor/autosave'
 import { useEditorStore } from '../stores/editor'
+import { isCommandOnly } from '../platform'
 
 // main.ts 对 ?view= 窗口不装 Pinia：这里自建并设为当前（子组件的 useEditorStore() 取到同一个）
 setActivePinia(createPinia())
@@ -49,7 +50,7 @@ function ownsKeys(target: EventTarget | null): boolean {
 
 function onKeydown(e: KeyboardEvent): void {
   if (exportOpen.value) return // 导出弹窗打开时，编辑快捷键一律不响应（弹窗自己处理 Esc / Tab）
-  if (e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'e') {
+  if (isCommandOnly(e) && e.key.toLowerCase() === 'e') {
     e.preventDefault()
     openExport()
     return

@@ -22,6 +22,8 @@ export interface RecorderUi {
   broadcast(channel: string, payload: unknown): void
 }
 
+const WINDOWS_MIC_SETTINGS_URL = 'ms-settings:privacy-microphone'
+
 const SETTINGS_URL: Record<PermissionKind, string> = {
   screen: 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
   accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
@@ -45,7 +47,8 @@ export function registerRecorderIpc(service: RecorderService, ui: RecorderUi, th
     try {
       unlock = await service.lockListing()
       const perms = await service.permissions()
-      if (!perms.screen) {
+      // Windows 没有「屏幕录制」权限：录制程序报什么都不拦
+      if (process.platform !== 'win32' && !perms.screen) {
         ui.showPermissions()
         return { started: false, reason: 'permission' }
       }
@@ -94,7 +97,8 @@ export function registerRecorderIpc(service: RecorderService, ui: RecorderUi, th
   })
   ipcMain.handle(IPC.recorderOpenSettings, (_e, kind: PermissionKind): Promise<void> => {
     if (!KINDS.includes(kind)) throw new Error(`未知权限 ${String(kind)}`)
-    return shell.openExternal(SETTINGS_URL[kind])
+    // Windows 只有麦克风隐私页可跳
+    return shell.openExternal(process.platform === 'win32' ? WINDOWS_MIC_SETTINGS_URL : SETTINGS_URL[kind])
   })
   ipcMain.handle(IPC.recorderBegin, (_e, options: BeginOptions): Promise<BeginResult> => begin(options))
   ipcMain.handle(IPC.recorderStop, async (): Promise<void> => {

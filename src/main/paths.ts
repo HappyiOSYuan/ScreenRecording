@@ -4,10 +4,19 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { APP_NAME } from '@shared/app'
 
-/** 录制根目录 ~/Movies/<APP_NAME>/。环境变量 SCREENRECORDING_RECORDINGS_ROOT 只在开发版（未打包）生效。 */
-export function resolveRecordingsRoot(env: NodeJS.ProcessEnv, isPackaged: boolean): string {
+/**
+ * 录制根目录：mac 是 ~/Movies/<APP_NAME>/；Windows 是「视频」文件夹（videosDir，即 app.getPath('videos')）下的 <APP_NAME>。
+ * 环境变量 SCREENRECORDING_RECORDINGS_ROOT 只在开发版（未打包）生效。
+ */
+export function resolveRecordingsRoot(
+  env: NodeJS.ProcessEnv,
+  isPackaged: boolean,
+  platform: NodeJS.Platform = process.platform,
+  videosDir?: string
+): string {
   const override = env['SCREENRECORDING_RECORDINGS_ROOT']
   if (!isPackaged && override) return override
+  if (platform === 'win32') return join(videosDir ?? join(homedir(), 'Videos'), APP_NAME)
   return join(homedir(), 'Movies', APP_NAME)
 }
 

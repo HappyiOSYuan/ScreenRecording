@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, globalShortcut, ipcMain, nativeImage, screen } from 'electron'
+import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, screen } from 'electron'
 import { APP_NAME } from '@shared/app'
 import { IPC, type AppInfo, type RecorderStateInfo } from '@shared/ipc'
 import { log } from './logger'
@@ -62,10 +62,14 @@ void app.whenReady().then(async () => {
     const dockIcon = nativeImage.createFromPath(join(app.getAppPath(), 'resources', 'icon.png'))
     if (!dockIcon.isEmpty()) app.dock?.setIcon(dockIcon)
   }
+  // Windows：去掉默认的「File / Edit」菜单栏（只在 win32；mac 保留系统菜单栏）
+  if (process.platform === 'win32') Menu.setApplicationMenu(null)
   await registerMediaProtocol()
 
-  const recordingsRoot = resolveRecordingsRoot(process.env, app.isPackaged)
+  const recordingsRoot = resolveRecordingsRoot(process.env, app.isPackaged, process.platform, app.getPath('videos'))
   mkdirSync(recordingsRoot, { recursive: true })
+  // media:// 默认只放行 ~/Movies/ScreenRecording；Windows 的录制目录在「视频」文件夹里，要显式放行
+  if (process.platform === 'win32') await allowMediaRoot(recordingsRoot)
   const store = new ProjectStore(recordingsRoot)
   const service = new RecorderService({
     binaryPath: resolveRecorderBinary(recorderBinaryPath(), process.env, app.isPackaged),

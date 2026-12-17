@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 
 // 以项目根目录启动（等同 electron .）：app.getAppPath() 才是项目根，录制程序的默认路径才对
@@ -134,7 +134,7 @@ test('假录制程序：HUD → 录制 → 停止 → 编辑器打开并生成 p
   const dirs = await sessionDirs()
   expect(dirs).toHaveLength(1)
   expect(dirs[0]).toMatch(/\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/)
-  await expect(editor.locator('.doc-title')).toHaveText(dirs[0].split('/').pop() as string)
+  await expect(editor.locator('.doc-title')).toHaveText(basename(dirs[0]))
   const project = JSON.parse(readFileSync(join(dirs[0], 'project.json'), 'utf8')) as { version: number; zooms: unknown[] }
   expect(project.version).toBe(1)
   const zoomCount = await editor.evaluate(
@@ -276,6 +276,7 @@ test('控制条显示后别的窗口获得焦点：控制条仍可见', async ()
 })
 
 test('屏幕录制权限未开：打开权限窗口，不开始录制', async () => {
+  test.skip(process.platform === 'win32', 'Windows 没有屏幕录制权限：录制不会被权限拦下')
   test.setTimeout(30000)
   await launch({
     SCREENRECORDING_RECORDER_BIN: FAKE,
@@ -295,6 +296,7 @@ test('屏幕录制权限未开：打开权限窗口，不开始录制', async ()
 
 test('真实录制：录主显示器约 3 秒，HUD 不在画面里', async () => {
   test.setTimeout(90000)
+  test.skip(process.platform === 'win32', '依赖 mac 的 sck-recorder 与屏幕录制权限；Windows 真实录制由 W1/W3 在真机验证')
   test.skip(!existsSync(REAL), '没有 resources/bin/sck-recorder（先 npm run build:recorder）')
   await launch({ SCREENRECORDING_HUD_TEST_COLOR: HUD_COLOR })
   const hud = await viewPage('hud')
@@ -397,6 +399,7 @@ test('真实录制：录主显示器约 3 秒，HUD 不在画面里', async () =
 
 test('真实录制：App 在前台开始录制后切到 TextEdit 打字，插入点采样齐全', async () => {
   test.setTimeout(120000)
+  test.skip(process.platform !== 'darwin', '依赖 mac 的 TextEdit、osascript 与 sck-recorder')
   test.skip(!existsSync(REAL), '没有 resources/bin/sck-recorder（先 npm run build:recorder）')
   test.skip(!existsSync('/System/Applications/TextEdit.app'), '机器上没有 TextEdit')
   await launch({})

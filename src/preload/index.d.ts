@@ -54,6 +54,8 @@ export interface HudApi {
 }
 
 export interface Api {
+  /** 当前系统：darwin | win32 | linux */
+  platform: string
   getAppInfo(): Promise<AppInfo>
   export: ExportApi
   recorder: RecorderApi

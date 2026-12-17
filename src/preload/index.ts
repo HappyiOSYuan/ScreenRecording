@@ -23,6 +23,8 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 }
 
 const api = {
+  /** 当前系统：darwin | win32 | linux（渲染进程不直接访问 process） */
+  platform: process.platform,
   getAppInfo: (): Promise<AppInfo> => ipcRenderer.invoke(IPC.getAppInfo),
   export: {
     chooseOutput: (defaultName: string): Promise<string | null> =>

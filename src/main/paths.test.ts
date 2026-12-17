@@ -1,5 +1,5 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createSessionDir, resolveRecorderBinary, resolveRecordingsRoot, sessionDirName } from './paths'
@@ -30,8 +30,18 @@ describe('paths', () => {
   it('环境变量覆盖只在未打包时生效', () => {
     const env = { SCREENRECORDING_RECORDINGS_ROOT: '/x/rec', SCREENRECORDING_RECORDER_BIN: '/x/bin' }
     expect(resolveRecordingsRoot(env, false)).toBe('/x/rec')
-    expect(resolveRecordingsRoot(env, true)).toMatch(/Movies\/ScreenRecording$/)
+    expect(resolveRecordingsRoot(env, true, 'darwin')).toBe(join(homedir(), 'Movies', 'ScreenRecording'))
     expect(resolveRecorderBinary('/def', env, false)).toBe('/x/bin')
     expect(resolveRecorderBinary('/def', env, true)).toBe('/def')
+  })
+
+  it('Windows：打包后用「视频」文件夹下的 ScreenRecording；开发版仍可被环境变量覆盖', () => {
+    const videos = join(tmpdir(), 'Videos')
+    expect(resolveRecordingsRoot({}, true, 'win32', videos)).toBe(join(videos, 'ScreenRecording'))
+    expect(resolveRecordingsRoot({}, false, 'win32', videos)).toBe(join(videos, 'ScreenRecording'))
+    expect(resolveRecordingsRoot({ SCREENRECORDING_RECORDINGS_ROOT: '/x/rec' }, false, 'win32', videos)).toBe('/x/rec')
+    expect(resolveRecordingsRoot({ SCREENRECORDING_RECORDINGS_ROOT: '/x/rec' }, true, 'win32', videos)).toBe(
+      join(videos, 'ScreenRecording')
+    )
   })
 })

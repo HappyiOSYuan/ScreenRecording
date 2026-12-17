@@ -1,6 +1,6 @@
 // 录制服务：管理 sck-recorder 子进程（协议见 native/recorder/PROTOCOL.md）。
 // 不依赖 electron，只用 Node 的 child_process / events / readline / path，便于单测。
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -16,6 +16,20 @@ import type {
   SourceList
 } from '@shared/ipc'
 import { createSessionDir } from '../paths'
+
+/**
+ * 启动录制程序。Windows 不能直接执行带 shebang 的脚本：开发/测试用的 fake-recorder（.mjs）改由 node 运行
+ *（在 Electron 里用 ELECTRON_RUN_AS_NODE）。其他情况、其他平台一律直接执行。
+ */
+function spawnRecorder(binaryPath: string, args: string[], options: SpawnOptions & { env: NodeJS.ProcessEnv }): ChildProcess {
+  if (process.platform === 'win32' && /\.(mjs|cjs|js)$/i.test(binaryPath)) {
+    return spawn(process.execPath, [binaryPath, ...args], {
+      ...options,
+      env: { ...options.env, ELECTRON_RUN_AS_NODE: '1' }
+    })
+  }
+  return spawn(binaryPath, args, options)
+}
 
 export interface RecorderLogger {
   info(message: string): void
@@ -144,7 +158,7 @@ export class RecorderService extends EventEmitter {
   /** 运行录制程序的一次性命令，返回 stdout 里最后一行 JSON。 */
   private runOnce(args: string[], timeoutMs?: number): Promise<Record<string, unknown>> {
     return new Promise((resolve, reject) => {
-      const child = spawn(this.opts.binaryPath, args, {
+      const child = spawnRecorder(this.opts.binaryPath, args, {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: this.opts.env ?? process.env
       })
@@ -162,10 +176,10 @@ export class RecorderService extends EventEmitter {
       }
       let out = ''
       let err = ''
-      child.stdout.setEncoding('utf8')
-      child.stderr.setEncoding('utf8')
-      child.stdout.on('data', (d: string) => (out += d))
-      child.stderr.on('data', (d: string) => (err += d))
+      child.stdout?.setEncoding('utf8')
+      child.stderr?.setEncoding('utf8')
+      child.stdout?.on('data', (d: string) => (out += d))
+      child.stderr?.on('data', (d: string) => (err += d))
       let timer: NodeJS.Timeout | undefined
       let timedOut = false
       if (timeoutMs !== undefined) {
@@ -301,7 +315,7 @@ export class RecorderService extends EventEmitter {
     if (systemAudio) args.push('--system-audio')
     if (mic) args.push('--mic')
 
-    const child = spawn(this.opts.binaryPath, args, {
+    const child = spawnRecorder(this.opts.binaryPath, args, {
       stdio: ['pipe', 'pipe', 'pipe'], // stdin 必须保持为管道：录制程序读到 EOF 就会停
       env: this.opts.env ?? process.env
     })

@@ -3,7 +3,11 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { APP_NAME } from '@shared/app'
 
-const dir = join(homedir(), 'Library', 'Logs', APP_NAME)
+// mac：~/Library/Logs/<APP_NAME>；Windows：%LOCALAPPDATA%\<APP_NAME>\logs
+const dir =
+  process.platform === 'win32'
+    ? join(process.env['LOCALAPPDATA'] ?? join(homedir(), 'AppData', 'Local'), APP_NAME, 'logs')
+    : join(homedir(), 'Library', 'Logs', APP_NAME)
 const file = join(dir, 'main.log')
 const dev = !!process.env['ELECTRON_RENDERER_URL']
 

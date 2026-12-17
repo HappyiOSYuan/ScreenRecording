@@ -351,10 +351,10 @@ test('播放头：点击刻度尺定位、拖动实时预览；缩放档位与�
   const track = await box(page.getByTestId('tl-scrollbar'))
   const thumb = await box(page.getByTestId('tl-scrollbar').locator('[data-thumb]'))
   expect(thumb.width / track.width).toBeCloseTo(0.5, 1)
-  await page.keyboard.press('Meta+0')
+  await page.keyboard.press('ControlOrMeta+0')
   await expect(page.getByTestId('tl-zoom-val')).toHaveText('100%')
-  await page.keyboard.press('Meta+=')
-  await page.keyboard.press('Meta+=')
+  await page.keyboard.press('ControlOrMeta+=')
+  await page.keyboard.press('ControlOrMeta+=')
   await expect(page.getByTestId('tl-zoom-val')).toHaveText('400%')
   await page.getByTestId('tl-zoom-out').click()
   await expect(page.getByTestId('tl-zoom-val')).toHaveText('200%')
@@ -422,7 +422,7 @@ test('最坏情况（3 分钟 / 12 个片段含 1.2 秒）：浅色 / 深色 × 
       await store(page, (s) => s.selectZoom('auto-5'))
       expect(await assertNoTruncation(page)).toBeGreaterThan(0) // 800% 下块内文字出现
       await page.screenshot({ path: join(RESULTS, `worst-${theme}-${w}x${h}-800.png`) })
-      await page.keyboard.press('Meta+0')
+      await page.keyboard.press('ControlOrMeta+0')
     }
   }
   await setTheme(win, 'light')
