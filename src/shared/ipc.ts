@@ -19,11 +19,19 @@ export const IPC = {
   hudLayout: 'hud:layout',
   hudHide: 'hud:hide',
   hudInteractive: 'hud:interactive',
+  hudDragStart: 'hud:drag-start',
+  hudDragMove: 'hud:drag-move',
+  hudDragEnd: 'hud:drag-end',
+  hudPlacement: 'hud:placement',
   recorderOpenSaved: 'recorder:open-saved',
   permissionsStart: 'permissions:start',
   countdownTick: 'countdown:tick',
   projectLoad: 'project:load',
-  projectSave: 'project:save'
+  projectSave: 'project:save',
+  editorReport: 'editor:report',
+  editorSaveRequest: 'editor:save-request',
+  editorSaveResult: 'editor:save-result',
+  editorSaveFailed: 'editor:save-failed'
 } as const
 
 /** 控制条窗口的形态：card=录制前长条（含倒计时期间），recording=录制中/停止中的长条（右边缘固定，向左加宽），error=录制出错卡 */
@@ -35,6 +43,21 @@ export interface HudLayout {
   width: number
   height: number
   mainWidth: number
+  /** 渲染进程当前使用的布局朝向（主进程只采纳与自己一致的那份上报，避免朝向切换瞬间用错尺寸） */
+  orientation: HudOrientation
+  /** 竖排：长条本身的高度（横排为 0） */
+  barHeight: number
+  /** 竖排：长条顶边相对内容顶边的偏移（抽屉比长条高时长条在内容里垂直居中） */
+  barOffset: number
+}
+
+/** 控制条朝向：横排 / 贴左竖排 / 贴右竖排（由主进程按拖动时的指针位置决定） */
+export type HudOrientation = 'horizontal' | 'vertical-left' | 'vertical-right'
+
+/** 主进程告诉渲染进程的摆放结果：朝向，以及竖排时长条要反向补偿的纵向位移（窗口被夹进工作区后，长条仍留在原屏幕位置） */
+export interface HudPlacement {
+  orientation: HudOrientation
+  barShift: number
 }
 
 export interface AppInfo {
@@ -123,4 +146,21 @@ export interface LoadedProject {
   /** project.json 的解析结果；文件不存在时为 null */
   project: unknown
   videoPath: string
+}
+
+/** 编辑器渲染进程上报给主进程的状态（关闭窗口时据此询问） */
+export interface EditorReportPayload {
+  ready: boolean
+  dirty: boolean
+  persisted: boolean
+  exporting: boolean
+}
+
+/** 控制条拖动结束的结果：长条靠近屏幕哪条边（竖排布局预留，本轮只给出结果） */
+export interface HudDragEnd {
+  /** 松手时的朝向 */
+  orientation?: HudOrientation
+  edge: 'left' | 'right' | 'none'
+  /** 长条到该边的距离（像素，DIP） */
+  distance: number
 }

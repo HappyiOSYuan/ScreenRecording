@@ -18,7 +18,7 @@ export interface RecorderUi {
   showCountdown(): Promise<void>
   showPermissions(): void
   hideHud(): void
-  openEditor(dir: string): Promise<unknown>
+  openEditor(dir: string, freshRecording?: boolean): Promise<unknown>
   broadcast(channel: string, payload: unknown): void
 }
 
@@ -86,7 +86,7 @@ export function registerRecorderIpc(service: RecorderService, ui: RecorderUi, th
   service.on('event', (ev: unknown) => ui.broadcast(IPC.recorderEvent, ev))
   service.on('finished', (result: SessionResult) => {
     ui.hideHud()
-    ui.openEditor(result.sessionDir).catch((err: unknown) => log.error(`打开编辑器失败：${String(err)}`))
+    ui.openEditor(result.sessionDir, true).catch((err: unknown) => log.error(`打开编辑器失败：${String(err)}`))
   })
 
   ipcMain.handle(IPC.recorderSources, (): Promise<SourceList> => service.listSources(thumbDir))

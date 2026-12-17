@@ -1,15 +1,24 @@
 <script setup lang="ts">
 // 窗口面板（画板 4–6）：宽 724，2 列网格；超过 4 个窗口时在面板内纵向滚动（视口最高 200）。
+// 竖排：宽 368 单列，超过 5 个窗口时在面板内滚动（视口最高 416，屏幕矮时收缩）；↑ ↓ 逐项切换。
 // 面板是一个 listbox：Tab 进入后焦点落在当前选中项，方向键在网格内移动并选中。
 import { computed, ref } from 'vue'
 import type { WindowInfo } from '@shared/ipc'
 import UiIcon from '../ui/UiIcon.vue'
 
-const props = defineProps<{ windows: WindowInfo[]; selectedId: number | null; degraded?: boolean }>()
+const props = defineProps<{
+  windows: WindowInfo[]
+  selectedId: number | null
+  degraded?: boolean
+  /** 贴边竖排：单列 */
+  vertical?: boolean
+  /** 竖排滚动视口的最大高度 */
+  maxHeight?: number
+}>()
 // select：高亮并记住该窗口；confirm：确认选择（点选 / Enter / 空格），由父级收起面板
 const emit = defineEmits<{ select: [id: number]; confirm: [id: number] }>()
 
-const scrollable = computed(() => !props.degraded && props.windows.length > 4)
+const scrollable = computed(() => !props.degraded && props.windows.length > (props.vertical ? 5 : 4))
 const listEl = ref<HTMLElement | null>(null)
 
 function thumbUrl(w: WindowInfo): string | null {
@@ -37,7 +46,8 @@ function onClick(w: WindowInfo): void {
 }
 
 function onKey(e: KeyboardEvent, i: number, w: WindowInfo): void {
-  const deltas: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -2, ArrowDown: 2 }
+  const step = props.vertical ? 1 : 2
+  const deltas: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -step, ArrowDown: step }
   const d = deltas[e.key]
   if (d !== undefined) {
     e.preventDefault()
@@ -56,9 +66,16 @@ function onKey(e: KeyboardEvent, i: number, w: WindowInfo): void {
 </script>
 
 <template>
-  <section :class="['panel', { scrollable }]" aria-label="选择应用窗口">
+  <section :class="['panel', { scrollable, vertical }]" aria-label="选择应用窗口">
     <p v-if="degraded" id="window-list-unavailable" class="empty">暂时无法读取窗口列表</p>
-    <div v-else ref="listEl" :class="['scroll', { limited: scrollable }]" role="listbox" aria-label="窗口列表">
+    <div
+      v-else
+      ref="listEl"
+      :class="['scroll', { limited: scrollable }]"
+      :style="vertical && scrollable && maxHeight ? { maxHeight: `${maxHeight}px` } : undefined"
+      role="listbox"
+      aria-label="窗口列表"
+    >
       <div class="grid">
         <button
           v-for="(w, i) in windows"
@@ -117,6 +134,26 @@ function onKey(e: KeyboardEvent, i: number, w: WindowInfo): void {
 .scroll.limited::-webkit-scrollbar-thumb {
   background-color: var(--border-strong);
   border-radius: 999px;
+}
+.panel.vertical {
+  width: 368px;
+  box-shadow:
+    0 4px 12px rgba(15, 23, 42, 0.14),
+    0 1px 3px rgba(15, 23, 42, 0.06);
+  transform-origin: var(--origin, right center);
+}
+@media (prefers-color-scheme: dark) {
+  .panel.vertical {
+    box-shadow:
+      0 4px 12px rgba(0, 0, 0, 0.36),
+      0 1px 3px rgba(0, 0, 0, 0.2);
+  }
+}
+.panel.vertical .scroll.limited {
+  max-height: 416px;
+}
+.panel.vertical .grid {
+  grid-template-columns: minmax(0, 1fr);
 }
 .grid {
   display: grid;

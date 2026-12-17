@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// 控制条（横排长条：录制前 / 录制中原地变「停止」；录制出错卡）。同一个窗口，按状态换形态，
+// 控制条（横排长条：录制前 / 录制中原地变「停止」；录制出错卡；拖到屏幕左右两侧变竖排）。同一个窗口，按状态换形态，
 // 内容尺寸通过 api.hud.setLayout 报告给主进程，由主进程摆放窗口。
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import type { DisplayInfo, HudMode, PermissionStatus, RecorderStateInfo, WindowInfo } from '@shared/ipc'
+import type { DisplayInfo, HudMode, HudOrientation, HudPlacement, PermissionStatus, RecorderStateInfo, WindowInfo } from '@shared/ipc'
 import ErrorCard from '../components/hud/ErrorCard.vue'
 import WindowDrawer from '../components/hud/WindowDrawer.vue'
 import HudToolbar from '../components/hud/HudToolbar.vue'
@@ -26,6 +26,15 @@ const micNote = ref(false)
 const errorDismissed = ref(false)
 const elapsed = ref(0)
 const stageEl = ref<HTMLElement | null>(null)
+// 朝向由主进程按拖动时的指针位置决定（推送 / 随布局上报的回复），渲染进程只负责按它换布局
+const orientation = ref<HudOrientation>('horizontal')
+const barShift = ref(0)
+const vertical = computed(() => orientation.value !== 'horizontal')
+/** 竖排时抽屉 / 提示 / 出错卡朝屏幕内侧展开：贴右向左（进场从 +x 来），贴左向右 */
+const enterX = computed(() => (orientation.value === 'vertical-left' ? '-8px' : '8px'))
+const origin = computed(() => (orientation.value === 'vertical-left' ? 'left center' : 'right center'))
+/** 竖排抽屉的滚动视口上限：屏幕矮时收缩（上下各留 16 与阴影，再减去面板内边距） */
+const drawerMaxHeight = computed(() => Math.max(152, Math.min(416, window.screen.availHeight - 106)))
 
 let timer: ReturnType<typeof setInterval> | undefined
 let observer: ResizeObserver | undefined
@@ -52,7 +61,10 @@ const windowLabel = computed(() =>
 // 窗口面板有内容可显示：读不到列表时显示提示；列表为空且没降级则不展开
 const panelVisible = computed(() => drawerOpen.value && (degraded.value || windows.value.length > 0))
 const micUnauthorized = computed(() => perms.value?.microphone === 'denied' || perms.value?.microphone === 'restricted')
-const showMicNotice = computed(() => mode.value === 'card' && (micNote.value || micUnauthorized.value))
+// 竖排：点「开始录制」进入倒计时的瞬间，提示胶囊先收起
+const showMicNotice = computed(
+  () => mode.value === 'card' && (micNote.value || micUnauthorized.value) && !(vertical.value && starting.value)
+)
 const screenMissing = computed(() => window.api.platform !== 'win32' && perms.value !== null && !perms.value.screen)
 const canStart = computed(() => (source.value === 'display' ? displays.value.length > 0 : windowId.value !== null))
 
@@ -150,6 +162,7 @@ async function start(): Promise<void> {
       : { display: (displays.value.find((d) => d.main) ?? displays.value[0]).id }
   starting.value = true
   micNote.value = false
+  if (vertical.value) panelOpen.value = false // 竖排：倒计时开始前先收起抽屉
   try {
     const r = await window.api.recorder.begin({ target, mic: mic.value, systemAudio: true })
     micNote.value = !!r.micSkipped
@@ -228,17 +241,32 @@ function reportLayout(): void {
   // 用布局宽度（computed width，保留小数），不受进场动画的缩放影响；取整会让录制态右边缘偏出 1px 左右
   const barEl = el.querySelector('#hud-card') as HTMLElement | null
   const bar = barEl ? parseFloat(getComputedStyle(barEl).width) : 0
-  void window.api.hud.setLayout({
-    mode: mode.value,
-    width,
-    height: Math.ceil(r.height),
-    mainWidth: bar > 0 ? bar : width
-  })
+  // 竖排：长条高度，以及长条顶边相对内容顶边的偏移（抽屉比长条高时长条在内容里垂直居中；用布局高度，不受进场缩放影响）
+  const barHeight = vertical.value && barEl ? parseFloat(getComputedStyle(barEl).height) : 0
+  const barOffset = barHeight > 0 ? Math.max(0, (parseFloat(getComputedStyle(el).height) - barHeight) / 2) : 0
+  void window.api.hud
+    .setLayout({
+      mode: mode.value,
+      width,
+      height: Math.ceil(r.height),
+      mainWidth: bar > 0 ? bar : width,
+      orientation: orientation.value,
+      barHeight,
+      barOffset
+    })
+    .then(applyPlacement)
+}
+
+function applyPlacement(p: HudPlacement): void {
+  if (!p) return
+  orientation.value = p.orientation // 朝向变了由 watch 重新上报真实尺寸
+  barShift.value = p.barShift
 }
 
 // 指针在内容上才拦截鼠标；透明留白放行，不挡下面的窗口
 let interactive: boolean | null = null
 function onPointerMove(e: MouseEvent): void {
+  if (drag) return // 拖动中不切换穿透状态
   const t = e.target as Element | null
   const on = !!t && t !== document.documentElement && t !== document.body && !!t.closest('[data-hud-content]')
   if (on === interactive) return
@@ -246,17 +274,59 @@ function onPointerMove(e: MouseEvent): void {
   void window.api.hud.setInteractive(on)
 }
 
-watch(mode, async () => {
+// ---- 拖动 ----
+// 按住长条 / 出错卡的空白处拖动整个窗口。不用 -webkit-app-region：控制条是不激活面板（还要对透明留白做鼠标穿透），
+// 改用 pointer 事件 + IPC 让主进程移动窗口；这样不会抢键盘焦点，也能被自动化测试驱动。
+const NO_DRAG = 'button, [role="switch"], [role="radio"], input, select, textarea, a, #timer, #error-message'
+const DRAG_THRESHOLD = 3
+let drag: { x: number; y: number; moved: boolean } | null = null
+
+function onDragMove(e: PointerEvent): void {
+  if (!drag) return
+  const dx = e.screenX - drag.x
+  const dy = e.screenY - drag.y
+  if (!drag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
+  if (!drag.moved) {
+    // 开始拖动时抽屉开着：先收起，避免拖着大面板移动
+    panelOpen.value = false
+  }
+  drag.moved = true
+  window.api.hud.dragMove(dx, dy, e.screenX, e.screenY)
+}
+
+function endDrag(): void {
+  window.removeEventListener('pointermove', onDragMove)
+  window.removeEventListener('pointerup', endDrag)
+  window.removeEventListener('pointercancel', endDrag)
+  const moved = drag?.moved
+  drag = null
+  if (moved) void window.api.hud.dragEnd()
+}
+
+function onDragDown(e: PointerEvent): void {
+  if (e.button !== 0 || drag) return
+  const t = e.target as Element | null
+  if (!t || !t.closest('#hud-card, [role="alert"]') || t.closest(NO_DRAG)) return
+  drag = { x: e.screenX, y: e.screenY, moved: false }
+  window.api.hud.dragStart()
+  window.addEventListener('pointermove', onDragMove)
+  window.addEventListener('pointerup', endDrag)
+  window.addEventListener('pointercancel', endDrag)
+}
+
+watch([mode, orientation], async () => {
   await nextTick()
   reportLayout()
 })
 
 onMounted(async () => {
   offs.push(window.api.recorder.onState(applyState))
+  offs.push(window.api.hud.onPlacement(applyPlacement))
   offs.push(window.api.recorder.onTriggerStart(() => void start()))
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('focus', refreshAll)
   window.addEventListener('mousemove', onPointerMove)
+  window.addEventListener('pointerdown', onDragDown)
   document.addEventListener('visibilitychange', onVisibility)
   if (stageEl.value) {
     observer = new ResizeObserver(() => reportLayout())
@@ -274,6 +344,8 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('focus', refreshAll)
   window.removeEventListener('mousemove', onPointerMove)
+  window.removeEventListener('pointerdown', onDragDown)
+  endDrag()
   document.removeEventListener('visibilitychange', onVisibility)
   observer?.disconnect()
   if (timer) clearInterval(timer)
@@ -288,14 +360,22 @@ onUnmounted(() => {
     :data-state="info.state"
     :style="testColor ? { background: testColor } : undefined"
   >
-    <div ref="stageEl" :class="['stage', { 'stage-right': mode === 'recording' }]">
+    <div
+      ref="stageEl"
+      :class="[
+        'stage',
+        vertical ? ['v', orientation === 'vertical-left' ? 'v-left' : 'v-right'] : { 'stage-right': mode === 'recording' }
+      ]"
+      :style="vertical ? { '--enter-x': enterX, '--origin': origin } : undefined"
+    >
+      <!-- 横排：提示、抽屉在长条上方 -->
       <Transition name="float">
-        <MicNotice v-if="showMicNotice" data-hud-content />
+        <MicNotice v-if="!vertical && showMicNotice" data-hud-content />
       </Transition>
 
       <Transition name="panel">
         <WindowDrawer
-          v-if="panelVisible"
+          v-if="!vertical && panelVisible"
           data-hud-content
           :windows="windows"
           :degraded="degraded"
@@ -305,10 +385,33 @@ onUnmounted(() => {
         />
       </Transition>
 
+      <!-- 竖排：抽屉在长条内侧，与长条垂直居中对齐；麦克风提示在抽屉上方（没有抽屉时在麦克风组内侧，见 HudToolbar） -->
+      <Transition name="panel-v">
+        <div v-if="vertical && panelVisible" :class="['side-col', { padded: showMicNotice }]">
+          <Transition name="float-v">
+            <MicNotice v-if="showMicNotice" class="notice-above" data-hud-content />
+          </Transition>
+          <WindowDrawer
+            data-hud-content
+            vertical
+            :max-height="drawerMaxHeight"
+            :windows="windows"
+            :degraded="degraded"
+            :selected-id="windowId"
+            @select="(id) => (windowId = id)"
+            @confirm="confirmWindow"
+          />
+        </div>
+      </Transition>
+
       <HudToolbar
         v-if="mode === 'card' || mode === 'recording'"
+        :key="orientation"
         v-model:mic="mic"
         data-hud-content
+        :orientation="orientation"
+        :bar-shift="barShift"
+        :mic-notice-shown="showMicNotice"
         :phase="phase"
         :seconds="elapsed"
         :source="source"
@@ -322,11 +425,18 @@ onUnmounted(() => {
         @choose="chooseSource"
         @start="start"
         @stop="stop"
-      />
+      >
+        <template #mic-notice>
+          <Transition name="float-v">
+            <MicNotice v-if="showMicNotice && !panelVisible" data-hud-content />
+          </Transition>
+        </template>
+      </HudToolbar>
 
       <ErrorCard
         v-else-if="mode === 'error'"
         data-hud-content
+        :vertical="vertical"
         :message="errorText"
         :can-open-saved="!!info.sessionDir"
         @close="closeHud"
@@ -343,6 +453,8 @@ onUnmounted(() => {
   position: fixed;
   inset: 0;
   overflow: hidden;
+  cursor: default; /* 可拖动区域用默认箭头，不用手形（mac 习惯） */
+  user-select: none; /* 拖动时不选中文字 */
 }
 /* 内容贴窗口底部水平居中（面板、提示在长条上方），四周留出阴影空间（数值与 windows.ts 的 HUD_PAD 一致） */
 .stage {
@@ -362,6 +474,43 @@ onUnmounted(() => {
   right: 48px;
   transform: none;
   align-items: flex-end;
+}
+.stage.v {
+  /* 竖排：长条贴窗口外侧（窗口紧贴屏幕边，外侧留白 16 = 长条离屏幕边的距离），抽屉 / 提示 / 出错卡在内侧 */
+  top: 16px;
+  bottom: auto;
+  transform: none;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 350px; /* 80 + 10 + 260：给悬停提示、麦克风提示留出窗口空间（透明区域鼠标穿透） */
+}
+.stage.v-right {
+  left: auto;
+  right: 16px;
+}
+.stage.v-left {
+  left: 16px;
+  right: auto;
+  flex-direction: row-reverse;
+}
+.side-col {
+  position: relative;
+}
+.side-col.padded {
+  padding: 38px 0; /* 抽屉上方 8px 留给麦克风提示（约 30 高），上下对称以免抽屉偏离长条中线 */
+}
+.side-col :deep(.notice-above),
+.side-col .notice-above {
+  position: absolute;
+  top: 0;
+}
+.stage.v-right .side-col .notice-above {
+  right: 0;
+}
+.stage.v-left .side-col .notice-above {
+  left: 0;
 }
 .sr-only {
   position: absolute;
@@ -394,7 +543,41 @@ onUnmounted(() => {
   opacity: 0;
   transform: translateY(6px);
 }
+.panel-v-enter-active,
+.float-v-enter-active {
+  transition:
+    opacity 200ms ease-out,
+    transform 200ms ease-out;
+  transform-origin: var(--origin);
+}
+.float-v-enter-active {
+  transition-duration: 180ms;
+}
+.panel-v-leave-active,
+.float-v-leave-active {
+  transition:
+    opacity 150ms ease-out,
+    transform 150ms ease-out;
+  transform-origin: var(--origin);
+}
+.float-v-leave-active {
+  transition-duration: 140ms;
+}
+.panel-v-enter-from,
+.panel-v-leave-to {
+  opacity: 0;
+  transform: translateX(var(--enter-x)) scale(0.98);
+}
+.float-v-enter-from,
+.float-v-leave-to {
+  opacity: 0;
+  transform: translateX(calc(var(--enter-x) * 0.75));
+}
 @media (prefers-reduced-motion: reduce) {
+  .panel-v-enter-active,
+  .panel-v-leave-active,
+  .float-v-enter-active,
+  .float-v-leave-active,
   .panel-enter-active,
   .panel-leave-active,
   .float-enter-active,
@@ -404,7 +587,11 @@ onUnmounted(() => {
   .panel-enter-from,
   .panel-leave-to,
   .float-enter-from,
-  .float-leave-to {
+  .float-leave-to,
+  .panel-v-enter-from,
+  .panel-v-leave-to,
+  .float-v-enter-from,
+  .float-v-leave-to {
     transform: none;
   }
 }

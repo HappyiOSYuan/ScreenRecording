@@ -94,7 +94,8 @@ void app.whenReady().then(async () => {
       await allowMediaRoot(dir)
       await store.allow(dir)
     },
-    hudTestColor: process.env['SCREENRECORDING_HUD_TEST_COLOR'] ?? null
+    hudTestColor: process.env['SCREENRECORDING_HUD_TEST_COLOR'] ?? null,
+    recordingsRoot
   })
   const thumbDir = join(app.getPath('temp'), `${APP_NAME}-thumbs`)
   mkdirSync(thumbDir, { recursive: true })
@@ -124,6 +125,8 @@ void app.whenReady().then(async () => {
   })
   if (!registered) log.warn(`全局快捷键 ${HUD_SHORTCUT} 注册失败（可能被其他应用占用）`)
   service.on('state', (info: RecorderStateInfo) => windows.updateTray(info))
+  // 退出：编辑器逐个询问，处理完自动继续退出
+  app.on('before-quit', () => windows.setQuitting(true))
 
   // Dock 图标常驻：菜单栏图标可能被挤掉，Dock 是备用入口
   if (!app.isPackaged) createHarnessWindow()

@@ -4,7 +4,7 @@ import { nextTick, onMounted, ref } from 'vue'
 import UiButton from '../ui/UiButton.vue'
 import UiIcon from '../ui/UiIcon.vue'
 
-const props = defineProps<{ message: string; canOpenSaved: boolean }>()
+const props = defineProps<{ message: string; canOpenSaved: boolean; vertical?: boolean }>()
 const emit = defineEmits<{ close: []; openSaved: []; retry: [] }>()
 const openBtn = ref<{ $el: HTMLElement } | null>(null)
 const retryBtn = ref<{ $el: HTMLElement } | null>(null)
@@ -17,7 +17,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="card" role="alert">
+  <section :class="['card', { vertical }]" role="alert">
     <header class="head">
       <span class="badge"><UiIcon name="circle-alert" :size="15" /></span>
       <span class="title">{{ canOpenSaved ? '录制已中断' : '录制没能开始' }}</span>
@@ -83,6 +83,31 @@ onMounted(async () => {
   justify-content: flex-end;
   gap: 8px;
 }
+.card.vertical {
+  width: 440px; /* 贴边出错卡：横向卡片，向屏幕内侧展开 */
+  animation: card-in-v 200ms var(--ease-out);
+  transform-origin: var(--origin, center);
+  box-shadow:
+    0 4px 12px rgba(15, 23, 42, 0.14),
+    0 1px 3px rgba(15, 23, 42, 0.06);
+}
+@media (prefers-color-scheme: dark) {
+  .card.vertical {
+    box-shadow:
+      0 4px 12px rgba(0, 0, 0, 0.36),
+      0 1px 3px rgba(0, 0, 0, 0.2);
+  }
+}
+@keyframes card-in-v {
+  from {
+    opacity: 0;
+    transform: translateX(var(--enter-x, 8px)) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
 @keyframes card-in {
   from {
     opacity: 0;
@@ -94,7 +119,8 @@ onMounted(async () => {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .card {
+  .card,
+  .card.vertical {
     animation: card-fade 80ms linear;
   }
   @keyframes card-fade {
