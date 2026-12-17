@@ -9,6 +9,7 @@ import Playhead from './Playhead.vue'
 import TimeRuler from './TimeRuler.vue'
 import VideoTrack from './VideoTrack.vue'
 import ZoomTrack from './ZoomTrack.vue'
+import { isCommandOnly } from '../../platform'
 import {
   anchoredViewStart,
   clamp,
@@ -245,7 +246,7 @@ function ownsArrows(target: EventTarget | null): boolean {
 }
 
 function onKeydown(e: KeyboardEvent): void {
-  if (e.metaKey && !e.ctrlKey && !e.altKey) {
+  if (isCommandOnly(e)) {
     if (e.key === '=' || e.key === '+') {
       e.preventDefault()
       zoomBy(1)

@@ -620,6 +620,7 @@ test('倒计时开始时控制条获得键盘焦点：不用先点长条，Esc �
 })
 
 test('权限引导：屏幕录制未开 / 辅助功能未开', async () => {
+  test.skip(process.platform === 'win32', 'Windows 没有屏幕录制/辅助功能权限，权限窗口只显示麦克风且不拦录制')
   test.setTimeout(60000)
   await launch('no-screen')
   const hud = await viewPage('hud')
@@ -755,6 +756,7 @@ test('画板截图：1 2 3 4 5 6 9 10（workArea 1280×713）', async () => {
 })
 
 test('画板截图：7 屏幕录制权限缺失', async () => {
+  test.skip(process.platform === 'win32', 'Windows 没有屏幕录制权限，不存在该状态')
   test.setTimeout(60000)
   await launch('no-screen')
   const hud = await viewPage('hud')

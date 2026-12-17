@@ -3,8 +3,8 @@
 :root {
   color-scheme: light dark;
 
-  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue',
-    sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Microsoft YaHei UI',
+    'Microsoft YaHei', 'Segoe UI', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif;
   --font-mono: 'SF Mono', ui-monospace, Menlo, Monaco, Consolas, monospace;
 
   --bg-canvas: #f6f8fb;

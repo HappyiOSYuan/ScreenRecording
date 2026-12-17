@@ -123,6 +123,7 @@ describe('一次性命令', () => {
       expect(callsOf(calls)).toHaveLength(2)
       // 无孤儿：没有以本次 fake 脚本 + list 参数运行的进程
       await new Promise((res) => setTimeout(res, 200))
+      if (process.platform === 'win32') return // 没有 pgrep；Windows 上 kill 直接终止进程，这里不再核对孤儿进程
       let alive = ''
       try {
         alive = execFileSync('pgrep', ['-f', `${FAKE} list`], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
@@ -308,14 +309,15 @@ describe('异常', () => {
     expect(existsSync(join(info.sessionDir as string, 'meta.json'))).toBe(true)
   })
 
-  it('stop 时程序不收尾：SIGTERM 后进 error，stop 的 Promise 被拒绝', async () => {
+  // Windows 的 kill('SIGTERM') 等同强制终止，「忽略 SIGTERM」无法模拟，下面两个用例只在 mac/Linux 上有意义
+  it.skipIf(process.platform === 'win32')('stop 时程序不收尾：SIGTERM 后进 error，stop 的 Promise 被拒绝', async () => {
     const s = make('stop-hang')
     await s.start(display)
     await expect(s.stop()).rejects.toThrow(/没有按时收尾/)
     expect(s.state).toBe('error')
   })
 
-  it('SIGTERM 也无效：再 SIGKILL', async () => {
+  it.skipIf(process.platform === 'win32')('SIGTERM 也无效：再 SIGKILL', async () => {
     const s = make('stop-deaf')
     await s.start(display)
     const t0 = Date.now()

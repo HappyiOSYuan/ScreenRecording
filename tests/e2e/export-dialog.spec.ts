@@ -1,6 +1,6 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 
 const PAGE = join(__dirname, '../../out/renderer/index.html')
@@ -172,7 +172,7 @@ test('导出（浅色）：13 选择规格 → 14 导出中 → 15 完成，文�
   expect(statSync(out).size).toBeGreaterThan(10_000)
   await expect(page.getByTestId('export-size')).toHaveText('1728 × 1080')
   await expect(dialog(page)).toContainText('导出完成')
-  await expect(dialog(page)).toContainText(`${out.split('/').pop()}`)
+  await expect(dialog(page)).toContainText(basename(out))
   await page.waitForTimeout(200)
   await page.screenshot({ path: join(RESULTS, 'export-15-done-light.png') })
   await page.getByTestId('export-finish').click()

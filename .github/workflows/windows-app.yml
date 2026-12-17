@@ -1,0 +1,109 @@
+name: windows-app
+
+on:
+  push:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'resources/**'
+      - 'build/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'electron-builder.yml'
+      - 'electron.vite.config.*'
+      - 'playwright.config.ts'
+      - '.github/workflows/windows-app.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'resources/**'
+      - 'build/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'electron-builder.yml'
+      - '.github/workflows/windows-app.yml'
+  workflow_dispatch:
+
+jobs:
+  app:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: install
+        run: npm ci
+
+      - name: typecheck
+        run: npm run typecheck
+
+      - name: unit tests
+        run: npm test
+
+      - name: build
+        run: npm run build
+
+      # e2e 用 fake-recorder（node 脚本，Windows 上由主进程用 ELECTRON_RUN_AS_NODE 启动）；
+      # 同一批用例会截 HUD / 编辑器 / 导出弹窗的浅色、深色图，落在 test-results/
+      - name: e2e
+        id: e2e
+        continue-on-error: true
+        run: npx playwright test
+
+      - name: upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-app-screenshots
+          path: |
+            test-results/**/*.png
+          if-no-files-found: ignore
+
+      # 打包：需要 W1 产出的 wgc-recorder artifact。拿不到就跳过，不算整个 CI 失败。
+      - name: fetch wgc-recorder
+        id: recorder
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = $env:GITHUB_REPOSITORY
+          $json = gh api "repos/$repo/actions/artifacts?name=wgc-recorder&per_page=20" | ConvertFrom-Json
+          $art = $json.artifacts | Where-Object { -not $_.expired } | Select-Object -First 1
+          if (-not $art) { Write-Host "没有可用的 wgc-recorder artifact，跳过打包"; exit 0 }
+          New-Item -ItemType Directory -Force -Path tmp-recorder | Out-Null
+          gh api "repos/$repo/actions/artifacts/$($art.id)/zip" > tmp-recorder/wgc-recorder.zip
+          Expand-Archive tmp-recorder/wgc-recorder.zip -DestinationPath tmp-recorder/out -Force
+          $exe = Get-ChildItem tmp-recorder/out -Recurse -Filter wgc-recorder.exe | Select-Object -First 1
+          if (-not $exe) { Write-Host "artifact 里没有 wgc-recorder.exe，跳过打包"; exit 0 }
+          New-Item -ItemType Directory -Force -Path resources/bin/win32-x64 | Out-Null
+          Copy-Item $exe.FullName resources/bin/win32-x64/wgc-recorder.exe -Force
+          "found=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: package
+        if: steps.recorder.outputs.found == 'true'
+        run: npm run dist:win
+
+      - name: upload installer
+        if: steps.recorder.outputs.found == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScreenRecording-win-x64
+          path: dist/ScreenRecording-*-win-x64.exe
+          if-no-files-found: error
+
+      - name: fail if e2e failed
+        if: always() && steps.e2e.outcome == 'failure'
+        run: |
+          Write-Error "e2e 失败（截图已上传，见 win-app-screenshots）"
+          exit 1

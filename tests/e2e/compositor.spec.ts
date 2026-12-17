@@ -27,6 +27,7 @@ async function openScene(scene: string): Promise<void> {
 
 for (const scene of ['1', '2', '3', '4']) {
   test(`场景 ${scene} 与基准图一致`, async () => {
+    test.skip(process.platform !== 'darwin', '基准图是在 mac 上生成的（*-darwin.png），Windows 的字体与抗锯齿不同，不做像素比对')
     await openScene(scene)
     await expect(win.locator('#out')).toHaveScreenshot(`scene-${scene}.png`, SHOT)
   })

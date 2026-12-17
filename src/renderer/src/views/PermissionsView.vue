@@ -16,7 +16,10 @@ interface Row {
   icon: UiIconName
 }
 
-const rows: Row[] = [
+// Windows 没有「屏幕录制」「辅助功能」权限：只显示麦克风，也不拦录制
+const isWin = window.api.platform === 'win32'
+
+const allRows: Row[] = [
   { kind: 'screen', name: '屏幕录制', tag: '必需', desc: '用于捕获整个屏幕或选定窗口的画面内容。', icon: 'monitor' },
   {
     kind: 'accessibility',
@@ -28,14 +31,16 @@ const rows: Row[] = [
   { kind: 'microphone', name: '麦克风', tag: '可选', desc: '用于在录屏时同步录制麦克风声音。', icon: 'mic' }
 ]
 
+const rows: Row[] = isWin ? allRows.filter((r) => r.kind === 'microphone') : allRows
+
 function granted(kind: PermissionKind): boolean {
   const s = status.value
   if (!s) return false
   return kind === 'microphone' ? s.microphone === 'granted' : s[kind]
 }
 
-const screenOk = computed(() => granted('screen'))
-const accessibilityOk = computed(() => granted('accessibility'))
+const screenOk = computed(() => isWin || granted('screen'))
+const accessibilityOk = computed(() => isWin || granted('accessibility'))
 
 async function refresh(): Promise<void> {
   try {
