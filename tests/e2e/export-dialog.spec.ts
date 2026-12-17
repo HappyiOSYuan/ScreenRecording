@@ -2,6 +2,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'no
 import { tmpdir } from 'node:os'
 import { basename, delimiter, join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { isolatedUserData } from './userData'
 
 const PAGE = join(__dirname, '../../out/renderer/index.html')
 const PRELOAD = join(__dirname, '../../out/preload/index.js')
@@ -31,7 +32,7 @@ test.beforeAll(async () => {
   mkdirSync(outDir, { recursive: true })
   mkdirSync(RESULTS, { recursive: true })
   app = await electron.launch({
-    args: [APP_ROOT],
+    args: [APP_ROOT, isolatedUserData()],
     env: {
       ...process.env,
       SCREENRECORDING_RECORDINGS_ROOT: join(tmp, 'rec'),

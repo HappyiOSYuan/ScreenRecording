@@ -131,6 +131,9 @@ void app.whenReady().then(async () => {
 
   log.info(`ready: ${APP_NAME} ${app.getVersion()} electron ${process.versions.electron}`)
   app.on('activate', () => windows.showHud(true))
+}).catch((err: unknown) => {
+  // 启动流程任何一步抛错都会导致没有窗口：必须留下日志
+  log.error(`启动失败：${err instanceof Error ? (err.stack ?? err.message) : String(err)}`)
 })
 
 // 退出前结束还在运行的录制程序子进程（list / record），不留孤儿进程。同步完成，不拖慢退出

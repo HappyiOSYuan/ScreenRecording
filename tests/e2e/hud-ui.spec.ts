@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { isolatedUserData } from './userData'
 
 const ROOT = join(__dirname, '../..')
 const FAKE = join(__dirname, '../fixtures/fake-recorder.mjs')
@@ -26,7 +27,7 @@ test.afterEach(async () => {
 
 async function launch(mode: string): Promise<void> {
   app = await electron.launch({
-    args: [ROOT],
+    args: [ROOT, isolatedUserData()],
     env: {
       ...process.env,
       SCREENRECORDING_RECORDINGS_ROOT: join(tmp, 'rec'),
@@ -35,6 +36,8 @@ async function launch(mode: string): Promise<void> {
       SCREENRECORDING_HUD_KEEP_OPEN: '1' // 失焦不隐藏，截图时窗口不会消失
     }
   })
+  // 等主进程启动完（控制条出现）再往下：测试会替换主进程的 IPC 处理器，抢在主进程注册之前替换会让主进程注册时抛错、整个启动中断（没有任何窗口）
+  await viewPage('hud')
 }
 
 async function viewPage(view: string, timeout = 20000): Promise<Page> {
