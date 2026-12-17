@@ -36,3 +36,5 @@
 - [界面] 录制控制条可拖动：每次打开回到默认底部居中，拖动位置只在本次显示期间保持；拖到左右两侧变竖排；竖排用方向 B「图标加短字」（DesignMockups/m1-hud-vertical，2026-12-17 用户选）
 - [验收] 主控真机验收不靠 computer use：Swift CGEvent 小工具发真实鼠标拖动（Playwright 合成事件的 screenX 不可信）+ osascript System Events 读/点原生 sheet 按钮 + screencapture；脚本放 scratchpad（2026-12-17）
 - [HUD] 横排卡片态左侧预留 reserve（≥120，按录制态实测加宽 +8），保证贴左后「停止」与「开始录制」重合；竖排按指针 ≤64 进 / >120 出，贴边 16px，底边固定（2026-12-17）
+- [发布] v1.1.2 已发（2026-12-17）：Mac dmg（arm64/x64）+ Windows exe（测试版，CI 构建产物）同一 Release；Windows CI 构建机屏幕 1024×768，窄屏问题会在这里暴露
+- [HUD] 吸附回默认位置按「夹取前的请求锚点」判断，不能按夹取后的窗口位置（窄屏会误吸附）（2026-12-17）
