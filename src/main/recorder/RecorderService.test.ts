@@ -133,8 +133,8 @@ describe('一次性命令', () => {
       const list = pidsOf(pids)
       expect(list).toHaveLength(2) // 带缩略图一次 + 不带缩略图重试一次
       expect(list.some(isAlive)).toBe(false)
-      // 每次超时：300ms + SIGTERM 无效后的 1s 宽限
-      expect(Date.now() - t0).toBeGreaterThanOrEqual(2400)
+      // 每次超时：300ms + SIGTERM 无效后的 1s 宽限（Windows 上 SIGTERM 即强制结束，没有宽限期）
+      if (process.platform !== 'win32') expect(Date.now() - t0).toBeGreaterThanOrEqual(2400)
     })
 
     it('shutdown() 结束正在运行的 list 子进程', async () => {
