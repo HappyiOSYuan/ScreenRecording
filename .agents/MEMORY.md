@@ -31,3 +31,8 @@
 - [图标] 应用图标定为方向一白底版（白圆角底同 QQ/WPS，紫色取景框+光标+红点）；方向三浅色版用户嫌看不清。源文件 resources/icon-src/，菜单栏图重出：electron scripts/render-tray.cjs（2026-12-17）
 - [发布] 1.0.0 已公开到 github.com/HappyiOSYuan/ScreenRecording（AGPL-3.0-only），Release v1.0.0 附 dmg；.sop/tasks、x3 测试录制不入库；仓库 git 身份为 HappyiOSYuan noreply（2026-12-17）
 - [Windows] 视频里重画的光标两平台统一用 Mac 箭头（用户 2026-12-17 选 1）；界面差异见 docs/PLAN-WIN.md §7
+- [Windows] win-beta-2 已发（2026-12-17）：CI windows-app 全绿（32 过，18 项按 SR_CI_NO_GPU 跳过，需真机验）；runner 无 GPU，渲染/编码慢一个数量级；e2e 在 Windows CI 用 workers=1、独立 userData/日志/disk-cache
+- [决策] 编辑器改为手动保存（⌘S，替代 PLAN-M1 第 8 条自动保存）；关闭时询问保存；录完自动打开且从未保存/导出的新录制关闭时可选「删除录制」（移到废纸篓）（用户 2026-12-17 选「两者都要」）
+- [界面] 录制控制条可拖动：每次打开回到默认底部居中，拖动位置只在本次显示期间保持；拖到左右两侧变竖排；竖排用方向 B「图标加短字」（DesignMockups/m1-hud-vertical，2026-12-17 用户选）
+- [验收] 主控真机验收不靠 computer use：Swift CGEvent 小工具发真实鼠标拖动（Playwright 合成事件的 screenX 不可信）+ osascript System Events 读/点原生 sheet 按钮 + screencapture；脚本放 scratchpad（2026-12-17）
+- [HUD] 横排卡片态左侧预留 reserve（≥120，按录制态实测加宽 +8），保证贴左后「停止」与「开始录制」重合；竖排按指针 ≤64 进 / >120 出，贴边 16px，底边固定（2026-12-17）

@@ -100,6 +100,7 @@ async function run(path: string): Promise<void> {
     })
     result.value = r
     phase.value = 'done'
+    store.markExported()
   } catch (err) {
     if (ac.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
       phase.value = 'choose'

@@ -1,5 +1,5 @@
 // 编辑器状态：录制数据、工程（project.json 内容）、播放状态，以及所有修改工程的 action。
-// 界面和时间轴（T6b）都通过这里的 action 改工程；每个会改工程的 action 都会 revision++，自动保存据此触发。
+// 界面和时间轴（T6b）都通过这里的 action 改工程；每个会改工程的 action 都会 revision++；与上次保存时的 revision 不同就是「有未保存改动」。
 import { computed, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import {
@@ -87,8 +87,14 @@ export const useEditorStore = defineStore('editor', () => {
   const error = ref<string | null>(null)
   /** 预览已出第一帧 */
   const previewReady = ref(false)
-  /** 每次修改工程 +1（自动保存据此触发） */
+  /** 每次修改工程 +1 */
   const revision = ref(0)
+  /** 上次保存（或打开）时的 revision */
+  const savedRevision = ref(0)
+  /** 有未保存的改动 */
+  const dirty = computed(() => revision.value !== savedRevision.value)
+  /** 本次已保存过或已成功导出过（决定新录制关闭时要不要问「保存 / 删除」） */
+  const persisted = ref(false)
   /** 壁纸 id → data URL（加载完成后才能交给合成器） */
   const wallpaperData = ref<Record<string, string>>({})
 
@@ -166,13 +172,14 @@ export const useEditorStore = defineStore('editor', () => {
       let p: Project
       if (loaded.project) p = parseProject(loaded.project)
       else {
-        p = createProject(m, t)
-        await window.api.project.save(recordingDir, p)
+        p = createProject(m, t) // 只在内存里：保存（⌘S）时才写 project.json
       }
       meta.value = m
       telemetry.value = t
       cursorText.value = loaded.cursorText
       project.value = p
+      savedRevision.value = revision.value
+      persisted.value = false
       currentTime.value = p.trim.start
       selectedZoomId.value = null
       wallpaperNeeded()
@@ -346,6 +353,26 @@ export const useEditorStore = defineStore('editor', () => {
     return project.value ? (JSON.parse(JSON.stringify(project.value)) as Project) : null
   }
 
+  let saveChain: Promise<void> = Promise.resolve()
+  /** 写 project.json（排队，不并发）；成功后清除未保存标记，失败抛错并保持 dirty */
+  function save(): Promise<void> {
+    const run = async (): Promise<void> => {
+      const snap = snapshot()
+      if (!snap) throw new Error('工程尚未加载')
+      const rev = revision.value
+      await window.api.project.save(dir.value, snap)
+      savedRevision.value = rev
+      persisted.value = true
+    }
+    const p = saveChain.then(run, run)
+    saveChain = p.catch(() => undefined)
+    return p
+  }
+
+  function markExported(): void {
+    persisted.value = true
+  }
+
   return {
     dir,
     meta,
@@ -359,6 +386,9 @@ export const useEditorStore = defineStore('editor', () => {
     error,
     previewReady,
     revision,
+    savedRevision,
+    dirty,
+    persisted,
     frameW,
     frameH,
     duration,
@@ -389,6 +419,8 @@ export const useEditorStore = defineStore('editor', () => {
     setFrame,
     setCursor,
     setTrim,
-    snapshot
+    snapshot,
+    save,
+    markExported
   }
 })

@@ -3,7 +3,30 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, nativeTheme, screen, shell, Tray } from 'electron'
 import { APP_NAME } from '@shared/app'
-import { IPC, type HudLayout, type HudMode, type RecorderStateInfo } from '@shared/ipc'
+import { IPC, type HudDragEnd, type HudLayout, type HudMode, type HudOrientation, type HudPlacement, type RecorderStateInfo } from '@shared/ipc'
+import { EditorCloseGuard } from './editor/closeGuard'
+import {
+  anchorFromBounds,
+  barBottomFromPointer,
+  barSpan,
+  clampBarBottom,
+  RECORDING_RESERVE,
+  reservedArea,
+  convertAnchor,
+  edgeProximity,
+  isVertical,
+  nextOrientation,
+  placeHud,
+  placeVertical,
+  shouldSnapToDefault,
+  sideOf,
+  usableAnchor,
+  verticalWindowSize,
+  VERTICAL_MARGIN,
+  windowSize,
+  type HudAnchor,
+  type VerticalAnchor
+} from './hudPlacement'
 import { allowMediaRoot } from './media/protocol'
 
 /**
@@ -16,9 +39,7 @@ function protectFromCapture(win: BrowserWindow): void {
 
 export type ViewName = 'hud' | 'countdown' | 'editor' | 'permissions'
 
-// 控制条窗口 = 内容 + 阴影留白（阴影 0 18px 44px）。窗口底边贴 workArea 底边，内容底边距 workArea 底部 24（仿 QuickTime / ⌘⇧5，程序坞之上）；
-// 上边留 28 给阴影，左右各 48。窗口必须整个落在 workArea 内（下方阴影因此被裁到 24px）。内容尺寸由渲染进程报告。
-const HUD_PAD = { x: 48, top: 28, bottom: 24 }
+// 控制条窗口 = 内容 + 阴影留白（HUD_PAD，见 hudPlacement.ts）。内容尺寸由渲染进程报告。
 const HUD_INITIAL = { width: 676, height: 52 } // 录制前横排长条（方向一）
 const COUNTDOWN_SIZE = 280 // 圆 120px + 阴影留白
 const COUNTDOWN_FROM = 3
@@ -37,6 +58,8 @@ export interface WindowsOptions {
   allowDir(dir: string): Promise<void>
   /** 开发/测试用：HUD 使用纯色不透明背景，便于检测它有没有被录进画面。仅未打包时生效 */
   hudTestColor?: string | null
+  /** 录制根目录：删除新录制时只允许删它之下的目录 */
+  recordingsRoot: string
 }
 
 export class Windows {
@@ -44,24 +67,57 @@ export class Windows {
   private hudMode: HudMode = 'card'
   /** 长条本身的宽度（渲染进程报告）；进入录制态时据此算出长条右边缘 */
   private hudMainWidth = 0
-  /** 录制态下长条右边缘的屏幕 x（进入录制态时定下，之后窗口以它为准向左加宽/收窄） */
-  private hudBarRight = 0
+  /** 最近一次非录制形态（card / error）的长条宽度：录制态右边缘 ↔ 长条中点互相换算时用它，使两种形态的长条原地对齐 */
+  private hudCardMainWidth = 0
+  /** 录制态比 card 宽出多少（实测值）；card 形态左侧据此留空间 */
+  private hudRecordingExtra = 0
+  /**
+   * 控制条的锚点（见 hudPlacement.ts）：null = 默认位置（底部居中）。
+   * 用户拖动后落定为新锚点；HUD 每次从隐藏变为显示都重置为 null，只在这一次显示期间保持。
+   */
+  private hudAnchor: HudAnchor | null = null
+  /** 控制条朝向：拖动时按指针位置决定；每次从隐藏变为显示回到横排 */
+  private hudOrientation: HudOrientation = 'horizontal'
+  /** 竖排锚点（长条底边的屏幕 y、贴哪一侧）；仅竖排时有效 */
+  private hudVAnchor: VerticalAnchor | null = null
+  /** 竖排窗口被夹进工作区后，长条要反向补偿的位移（渲染进程据此平移长条） */
+  private hudBarShift = 0
+  /** 竖排长条自身的高度（最近一次上报；出错卡没有长条时据此换算长条中心） */
+  private hudVBarHeight = 0
+  /** 两种朝向各自最近一次上报的布局：朝向切换的瞬间先用它摆窗口，渲染进程随后上报新布局再校正 */
+  private hudLastLayout: Record<'h' | 'v', HudLayout | null> = { h: null, v: null }
+  /** 最近一次横排 card 形态的窗口尺寸：隐藏后再显示时先用它摆放（避免用上一次竖排的窗口尺寸闪一下） */
+  private hudCardSize: Electron.Size | null = null
+  /** 拖动中的状态 */
+  private hudDrag: {
+    /** 横排的拖动基准（锚点）与取基准时的位移；从竖排切回横排时重新取（长条以指针为中心） */
+    h0: { x: number; bottom: number }
+    dx0: number
+    dy0: number
+  } | null = null
+  /** 最近一次拖动结束的靠边信息（竖排布局预留） */
+  lastHudDragEnd: HudDragEnd | null = null
   /** 倒计时窗口是否被用户取消 */
   private countdownCancelled = false
-  /** 控制条上一次摆放所在的显示器 */
-  private hudDisplayId = -1
   private permissionsWin: BrowserWindow | null = null
   private countdownWin: BrowserWindow | null = null
   private readonly editors = new Set<BrowserWindow>()
   private tray: Tray | null = null
+  private readonly closeGuard: EditorCloseGuard
 
   constructor(private readonly options: WindowsOptions) {
-    ipcMain.handle(IPC.hudLayout, (_e, layout: HudLayout): void => this.applyHudLayout(layout))
+    this.closeGuard = new EditorCloseGuard(options.recordingsRoot)
+    ipcMain.handle(IPC.hudLayout, (_e, layout: HudLayout): HudPlacement => this.applyHudLayout(layout))
     ipcMain.handle(IPC.hudHide, (): void => {
       // 倒计时期间 Esc = 取消倒计时，长条留在原位；录制中不收起
       if (this.countdownWin) this.cancelCountdown()
       else if (this.hudMode !== 'recording') this.hideHud()
     })
+    ipcMain.on(IPC.hudDragStart, (): void => this.startHudDrag())
+    ipcMain.on(IPC.hudDragMove, (_e, dx: number, dy: number, px?: number, py?: number): void =>
+      this.dragHud(Number(dx), Number(dy), typeof px === 'number' && typeof py === 'number' ? { x: px, y: py } : null)
+    )
+    ipcMain.handle(IPC.hudDragEnd, (): HudDragEnd => this.endHudDrag())
     ipcMain.handle(IPC.hudInteractive, (_e, on: boolean): void => {
       this.getHud()?.setIgnoreMouseEvents(!on, { forward: true })
     })
@@ -114,8 +170,8 @@ export class Windows {
     const testColor = app.isPackaged ? null : (this.options.hudTestColor ?? null)
     // 窗口列表缩略图由录制程序写到这个目录（见 index.ts 的 thumbDir），渲染进程经 media:// 读取
     void allowMediaRoot(join(app.getPath('temp'), `${APP_NAME}-thumbs`))
-    const size = this.hudWindowSize(HUD_INITIAL.width, HUD_INITIAL.height)
-    const pos = this.positionFor(this.cursorDisplay(), size)
+    const size = windowSize(HUD_INITIAL.width, HUD_INITIAL.height)
+    const pos = placeHud({ mode: 'card', anchor: null, size, mainWidth: HUD_INITIAL.width, display: this.cursorDisplay() })
     const win = new BrowserWindow({
       width: size.width,
       height: size.height,
@@ -149,90 +205,249 @@ export class Windows {
     return win
   }
 
-  private hudWindowSize(width: number, height: number): { width: number; height: number } {
-    return { width: Math.ceil(width) + HUD_PAD.x * 2, height: Math.ceil(height) + HUD_PAD.top + HUD_PAD.bottom }
-  }
-
   private cursorDisplay(): Electron.Display {
     return screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
   }
 
-  /** 录制中长条所在的显示器：沿用控制条上一次摆放的那台；它已被拔掉就退回鼠标所在的。 */
+  /** 控制条当前所在的显示器：锚点所在的那台；没有锚点（默认位置）时看窗口位置，最后退回鼠标所在的。 */
   private hudDisplay(): Electron.Display {
-    const found = screen.getAllDisplays().find((d) => d.id === this.hudDisplayId)
-    return found ?? this.cursorDisplay()
-  }
-
-  /** 窗口左上角：在该显示器 workArea 内水平居中、底边贴 workArea 底边（内容底边即距底 24），上不出 workArea。 */
-  private positionFor(display: Electron.Display, size: { width: number; height: number }): { x: number; y: number } {
-    const wa = display.workArea
-    this.hudDisplayId = display.id
-    const x = Math.round(wa.x + (wa.width - size.width) / 2)
-    const y = wa.y + wa.height - size.height
-    return { x: Math.max(wa.x, x), y: Math.max(wa.y, y) }
-  }
-
-  /** 录制态的窗口左上角：长条右边缘 = barRight（窗口里长条水平居中），底边贴 workArea 底边，整体夹在 workArea 内。 */
-  private recordingPos(wa: Electron.Rectangle, size: { width: number; height: number }, main: number): { x: number; y: number } {
-    const x = Math.round(this.hudBarRight - main / 2 - size.width / 2)
-    return {
-      x: Math.max(wa.x, Math.min(x, wa.x + wa.width - size.width)),
-      y: Math.max(wa.y, wa.y + wa.height - size.height)
+    if (isVertical(this.hudOrientation) && this.hudVAnchor) {
+      const v = this.hudVAnchor
+      const byV = screen.getAllDisplays().find((d) => d.id === v.displayId)
+      if (byV) return byV
     }
+    const anchor = usableAnchor(this.hudAnchor, screen.getAllDisplays().map((d) => d.id))
+    const byAnchor = anchor ? screen.getAllDisplays().find((d) => d.id === anchor.displayId) : undefined
+    if (byAnchor) return byAnchor
+    const win = this.getHud()
+    return win ? screen.getDisplayMatching(win.getBounds()) : this.cursorDisplay()
+  }
+
+  /** 最近一次告诉渲染进程的补偿位移（变了才推送） */
+  private sentShift = 0
+
+  private placement(): HudPlacement {
+    this.sentShift = this.hudBarShift
+    return { orientation: this.hudOrientation, barShift: this.hudBarShift }
+  }
+
+  private sendPlacement(): void {
+    const win = this.getHud()
+    if (win) win.webContents.send(IPC.hudPlacement, this.placement())
   }
 
   /**
-   * 渲染进程报告内容尺寸/形态：按形态摆放窗口。
-   * 长条 / 出错卡：水平居中、底边贴 workArea 底边（窗口面板、提示向上长高，长条底边不动）。
-   * 录制态：长条右边缘保持进入时的位置，多出来的计时区向左加宽，「停止」落在「开始录制」原处。
+   * 渲染进程报告内容尺寸/形态：按锚点摆放窗口。
+   * 横排 card / error：长条水平中点 + 底边固定（窗口面板、提示向上长高，长条底边不动）。
+   * 横排 recording：长条右边缘 + 底边固定，多出来的计时区向左加宽，「停止」落在「开始录制」原处。
+   * 竖排：窗口紧贴屏幕左 / 右边，长条底边固定、向上加高（见 hudPlacement.ts）。
+   * 返回当前朝向与补偿位移；上报的朝向与主进程不一致（切换瞬间的旧布局）时只回复，不摆窗口。
    */
-  private applyHudLayout(layout: HudLayout): void {
+  private applyHudLayout(layout: HudLayout): HudPlacement {
     const win = this.getHud()
-    if (!win) return
-    const raw = this.hudWindowSize(layout.width, layout.height)
+    if (!win) return this.placement()
+    const vertical = isVertical(this.hudOrientation)
+    if (layout.orientation !== this.hudOrientation) return this.placement() // 切换瞬间的旧布局：只回复新朝向，渲染进程随后上报新布局
+    if (vertical) {
+      this.hudLastLayout.v = layout
+      this.hudMode = layout.mode
+      if (layout.mode !== 'error' && layout.barHeight > 0) this.hudVBarHeight = layout.barHeight
+      this.placeVerticalHud(win, layout)
+      return this.placement()
+    }
+    this.hudLastLayout.h = layout
+    this.hudBarShift = 0
     const prevMode = this.hudMode
     const b = win.getBounds()
-    // 形态不变：留在当前显示器；进入录制态：控制条原来所在的显示器；其余：鼠标所在显示器
-    const display =
-      layout.mode === prevMode
-        ? screen.getDisplayMatching(b)
-        : layout.mode === 'recording'
-          ? this.hudDisplay()
-          : this.cursorDisplay()
-    this.hudDisplayId = display.id
-    const wa = display.workArea
-    const size = { width: Math.min(raw.width, wa.width), height: Math.min(raw.height, wa.height) }
-    let pos: { x: number; y: number }
-    if (layout.mode === 'recording') {
-      if (prevMode !== 'recording') this.hudBarRight = b.x + b.width / 2 + this.hudMainWidth / 2
-      pos = this.recordingPos(wa, size, layout.mainWidth)
-    } else if (layout.mode === prevMode) {
-      const cx = b.x + b.width / 2
-      const bottom = b.y + b.height
-      pos = {
-        x: Math.max(wa.x, Math.min(Math.round(cx - size.width / 2), wa.x + wa.width - size.width)),
-        y: Math.max(wa.y, Math.min(bottom - size.height, wa.y + wa.height - size.height))
+    const ids = screen.getAllDisplays().map((d) => d.id)
+    let anchor = usableAnchor(this.hudAnchor, ids)
+    if (layout.mode !== prevMode) {
+      // 形态切换：把锚点换算成新形态的含义。默认位置（null）进入录制态时，先按当前窗口位置定下来
+      if (!anchor && layout.mode === 'recording') {
+        anchor = anchorFromBounds(prevMode, b, this.hudCardMainWidth || this.hudMainWidth, screen.getDisplayMatching(b).id)
       }
-    } else {
-      pos = this.positionFor(display, size)
+      if (anchor) anchor = convertAnchor(anchor, prevMode, layout.mode, this.hudCardMainWidth || this.hudMainWidth)
     }
+    this.hudAnchor = anchor
+    const display = anchor ? (screen.getAllDisplays().find((d) => d.id === anchor.displayId) ?? screen.getDisplayMatching(b)) : screen.getDisplayMatching(b)
     this.hudMode = layout.mode
     this.hudMainWidth = layout.mainWidth
-    win.setBounds({ ...pos, ...size })
+    if (layout.mode !== 'recording') this.hudCardMainWidth = layout.mainWidth
+    else if (this.hudCardMainWidth > 0) this.hudRecordingExtra = Math.max(this.hudRecordingExtra, layout.mainWidth - this.hudCardMainWidth)
+    const size = windowSize(layout.width, layout.height)
+    if (layout.mode === 'card') this.hudCardSize = size
+    win.setBounds(
+      placeHud({
+        mode: layout.mode,
+        anchor,
+        size,
+        mainWidth: layout.mainWidth,
+        display,
+        reserveLeft: this.reserveLeft()
+      })
+    )
+    return this.placement()
   }
 
-  /** 显示 HUD。focus=true（点菜单栏图标）时抢键盘焦点，Esc / Tab 才可用；启动时静默显示。 */
+  /** 竖排摆放：按竖排锚点（长条底边）算窗口 bounds，并记下长条补偿位移。 */
+  private placeVerticalHud(win: BrowserWindow, layout: HudLayout): void {
+    const v = this.hudVAnchor
+    const side = sideOf(this.hudOrientation)
+    if (!v || !side) return
+    const display = screen.getAllDisplays().find((d) => d.id === v.displayId) ?? screen.getDisplayMatching(win.getBounds())
+    const error = layout.mode === 'error'
+    // 出错卡没有长条：以长条原来的纵向中心为中心摆放
+    const barHeight = error ? layout.height : layout.barHeight || this.hudVBarHeight
+    const bottom = error ? v.bottom - this.hudVBarHeight / 2 + layout.height / 2 : v.bottom
+    const r = placeVertical({
+      side,
+      bottom,
+      barHeight,
+      barOffset: error ? 0 : layout.barOffset,
+      size: verticalWindowSize(layout.width, layout.height),
+      wa: display.workArea
+    })
+    this.hudBarShift = r.barShift
+    win.setBounds(r.rect)
+  }
+
+  private reserveLeft(): number {
+    return Math.max(RECORDING_RESERVE, this.hudRecordingExtra + 8)
+  }
+
+  /** 拖动开始：记下横排的拖动基准（锚点）。 */
+  private startHudDrag(): void {
+    const win = this.getHud()
+    if (!win) return
+    if (isVertical(this.hudOrientation)) {
+      this.hudDrag = { h0: { x: 0, bottom: 0 }, dx0: 0, dy0: 0 }
+      return
+    }
+    const b = win.getBounds()
+    const a = anchorFromBounds(this.hudMode, b, this.hudMainWidth, screen.getDisplayMatching(b).id)
+    this.hudDrag = { h0: { x: a.x, bottom: a.bottom }, dx0: 0, dy0: 0 }
+  }
+
+  /**
+   * 拖动中：dx/dy 是相对按下点的位移；pointer 是指针的屏幕坐标（不给则保持当前朝向，只做横排移动）。
+   * 指针离屏幕左 / 右边 ≤ 64 → 竖排（长条纵向中心跟随指针），竖排时指针离贴靠边 > 120 → 切回横排（带迟滞，见 nextOrientation）。
+   */
+  private dragHud(dx: number, dy: number, pointer: { x: number; y: number } | null): void {
+    const win = this.getHud()
+    const drag = this.hudDrag
+    if (!win || !drag || !Number.isFinite(dx) || !Number.isFinite(dy)) return
+    const ptr = pointer && Number.isFinite(pointer.x) && Number.isFinite(pointer.y) ? pointer : null
+    const ptrDisplay = ptr ? screen.getDisplayNearestPoint({ x: Math.round(ptr.x), y: Math.round(ptr.y) }) : null
+    let switched = false
+    if (ptr && ptrDisplay) {
+      const next = nextOrientation(this.hudOrientation, ptr.x, ptrDisplay.workArea)
+      if (next !== this.hudOrientation) {
+        switched = true
+        this.hudOrientation = next
+        if (next === 'horizontal') {
+          // 切回横排：长条以指针为中心（水平中点 / 录制态的右边缘 + 底边在指针下方半个长条高度）
+          const half = this.hudMainWidth / 2
+          drag.h0 = { x: this.hudMode === 'recording' ? ptr.x + half : ptr.x, bottom: ptr.y + 26 }
+          drag.dx0 = dx
+          drag.dy0 = dy
+          this.hudBarShift = 0
+        }
+      }
+    }
+    if (isVertical(this.hudOrientation)) {
+      if (!ptr || !ptrDisplay) return
+      const side = sideOf(this.hudOrientation)
+      if (!side) return
+      const barHeight = this.hudVBarHeight || (this.hudMode === 'recording' ? 367 : 323)
+      const wa = ptrDisplay.workArea
+      this.hudVAnchor = { side, bottom: clampBarBottom(barBottomFromPointer(ptr.y, barHeight), barHeight, wa), displayId: ptrDisplay.id }
+      const last = this.hudLastLayout.v
+      const layout: HudLayout =
+        last && last.mode === this.hudMode
+          ? last
+          : { mode: this.hudMode, width: 350, height: barHeight, mainWidth: 80, orientation: this.hudOrientation, barHeight, barOffset: 0 }
+      this.placeVerticalHud(win, layout)
+      if (switched || this.hudBarShift !== this.sentShift) this.sendPlacement()
+      return
+    }
+    // 横排：基准锚点 + 指针位移；窗口尺寸取当前（切换瞬间取上一次横排布局）
+    const h = this.hudLastLayout.h
+    const size = switched && h ? windowSize(h.width, h.height) : { width: win.getBounds().width, height: win.getBounds().height }
+    const anchor = {
+      x: drag.h0.x + (dx - drag.dx0),
+      bottom: drag.h0.bottom + (dy - drag.dy0)
+    }
+    const barCenterX = this.hudMode === 'recording' ? anchor.x - this.hudMainWidth / 2 : anchor.x
+    const display = ptrDisplay ?? screen.getDisplayNearestPoint({ x: Math.round(barCenterX), y: Math.round(anchor.bottom) })
+    const bounds = placeHud({
+      mode: this.hudMode,
+      anchor: { ...anchor, displayId: display.id },
+      size,
+      mainWidth: this.hudMainWidth,
+      display,
+      reserveLeft: this.reserveLeft()
+    })
+    win.setBounds(bounds)
+    this.hudAnchor = anchorFromBounds(this.hudMode, bounds, this.hudMainWidth, display.id)
+    if (switched) this.sendPlacement()
+  }
+
+  /** 拖动结束：当前位置成为新锚点；横排松手时靠近默认位置则吸附回去。返回朝向与靠边信息。 */
+  private endHudDrag(): HudDragEnd {
+    const win = this.getHud()
+    this.hudDrag = null
+    if (!win) return { edge: 'none', distance: 0 }
+    if (isVertical(this.hudOrientation)) {
+      const side = sideOf(this.hudOrientation)
+      this.lastHudDragEnd = { edge: side ?? 'none', distance: VERTICAL_MARGIN, orientation: this.hudOrientation }
+      return this.lastHudDragEnd
+    }
+    const b = win.getBounds()
+    const display = screen.getDisplayMatching(b)
+    let anchor: HudAnchor | null = anchorFromBounds(this.hudMode, b, this.hudMainWidth, display.id)
+    if (shouldSnapToDefault(anchor, this.hudMode, display.workArea, this.hudMainWidth)) {
+      anchor = null
+      win.setBounds(
+        placeHud({ mode: this.hudMode, anchor: null, size: b, mainWidth: this.hudMainWidth, display, reserveLeft: this.reserveLeft() })
+      )
+    }
+    this.hudAnchor = anchor
+    const nb = win.getBounds()
+    this.lastHudDragEnd = {
+      ...edgeProximity(barSpan(nb, this.hudMainWidth), reservedArea(this.hudMode, display.workArea, this.reserveLeft())),
+      orientation: 'horizontal'
+    }
+    return this.lastHudDragEnd
+  }
+
+  /**
+   * 显示 HUD。focus=true（点菜单栏图标）时抢键盘焦点，Esc / Tab 才可用；启动时静默显示。
+   * 从隐藏变为显示：回到默认位置（底部居中）；已经显示着（如倒计时、录制中再次触发）则保持用户拖动后的位置。
+   */
   showHud(focus = false): void {
     const win = this.createHud()
-    // 每次显示都重新对准当前显示器的 workArea（显示器切换、程序坞大小/位置变化后位置会变）；尺寸沿用上一次布局
-    const b = win.getBounds()
-    const display = this.hudMode === 'recording' ? this.hudDisplay() : this.cursorDisplay()
-    const pos =
-      this.hudMode === 'recording'
-        ? this.recordingPos(display.workArea, b, this.hudMainWidth)
-        : this.positionFor(display, b)
-    this.hudDisplayId = display.id
-    win.setBounds({ ...pos, width: b.width, height: b.height })
+    if (!win.isVisible()) {
+      this.hudAnchor = null
+      this.hudVAnchor = null
+      this.hudBarShift = 0
+      const wasVertical = isVertical(this.hudOrientation)
+      this.hudOrientation = 'horizontal' // 每次从隐藏变为显示都回到默认的横排底部居中
+      this.hudMode = 'card' // 渲染进程隐藏期间回到 idle：按录制前长条摆放；尺寸稍后由布局报告校正
+      if (wasVertical) this.sendPlacement()
+    }
+    const b = this.hudOrientation === 'horizontal' && this.hudCardSize && !win.isVisible() ? { ...win.getBounds(), ...this.hudCardSize } : win.getBounds()
+    const anchor = usableAnchor(this.hudAnchor, screen.getAllDisplays().map((d) => d.id))
+    this.hudAnchor = anchor
+    // 显示器切换、程序坞大小/位置变化后位置会变：默认位置每次对准鼠标所在显示器的 workArea
+    const display = anchor ? this.hudDisplay() : this.cursorDisplay()
+    win.setBounds(placeHud({
+        mode: this.hudMode,
+        anchor,
+        size: b,
+        mainWidth: this.hudMainWidth || b.width - 96,
+        display,
+        reserveLeft: this.reserveLeft()
+      }))
     if (focus) {
       win.show()
       win.focus()
@@ -329,7 +544,13 @@ export class Windows {
 
   // ---- 编辑器 ----
 
-  async openEditor(dir: string): Promise<BrowserWindow> {
+  /** App 开始退出：编辑器关闭询问处理完后继续退出 */
+  setQuitting(on: boolean): void {
+    this.closeGuard.setQuitting(on)
+  }
+
+  /** freshRecording：由「录制结束自动打开」调用（此时才可能被当作新录制） */
+  async openEditor(dir: string, freshRecording = false): Promise<BrowserWindow> {
     await this.options.allowDir(dir)
     // 默认 1440×900、最小 1100×700；工作区更小（如 1280×713）时按工作区收缩
     const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
@@ -343,6 +564,7 @@ export class Windows {
     })
     win.on('page-title-updated', (e) => e.preventDefault())
     this.editors.add(win)
+    this.closeGuard.attach(win, dir, freshRecording)
     win.on('closed', () => {
       this.editors.delete(win)
     })

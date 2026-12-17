@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
@@ -31,6 +31,8 @@ async function launch(env: Record<string, string>): Promise<void> {
       ...process.env,
       ...isolatedLogEnv(),
       SCREENRECORDING_RECORDINGS_ROOT: join(tmp, 'rec'),
+      // 测试结束关闭 App 时，编辑器的「保存 / 删除」对话框直接选保存（用例可覆盖）
+      SCREENRECORDING_TEST_CLOSE_CHOICE: 'save',
       ...env
     }
   })
@@ -142,6 +144,11 @@ test('假录制程序：HUD → 录制 → 停止 → 编辑器打开并生成 p
   expect(dirs).toHaveLength(1)
   expect(dirs[0]).toMatch(/\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/)
   await expect(editor.locator('.doc-title')).toHaveText(basename(dirs[0]))
+  // 新录制不自动写 project.json；⌘S 后才有
+  expect(existsSync(join(dirs[0], 'project.json'))).toBe(false)
+  await editor.locator('body').click({ position: { x: 5, y: 5 } })
+  await editor.keyboard.press(process.platform === 'darwin' ? 'Meta+S' : 'Control+S')
+  await expect.poll(() => existsSync(join(dirs[0], 'project.json')), { timeout: 5000 }).toBe(true)
   const project = JSON.parse(readFileSync(join(dirs[0], 'project.json'), 'utf8')) as { version: number; zooms: unknown[] }
   expect(project.version).toBe(1)
   const zoomCount = await editor.evaluate(
@@ -156,6 +163,457 @@ test('假录制程序：HUD → 录制 → 停止 → 编辑器打开并生成 p
   expect(existsSync(join(dirs[0], 'project.json.tmp'))).toBe(false)
   // 停止后 HUD 隐藏
   await expect.poll(hudVisible).toBe(false)
+})
+
+const hudBounds = (): Promise<{ x: number; y: number; width: number; height: number }> =>
+  (app as ElectronApplication).evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('view=hud'))
+    return (w as Electron.BrowserWindow).getBounds()
+  })
+
+test('拖动控制条：空白处可拖、按钮不误触；录制中右边缘与「停止」位置保持；隐藏后再显示回到默认位置', async () => {
+  test.setTimeout(60000)
+  await launch({ SCREENRECORDING_RECORDER_BIN: FAKE, FAKE_RECORDER_MODE: 'normal' })
+  const hud = await viewPage('hud')
+  await expect(hud.locator('#record-btn')).toBeEnabled({ timeout: 20000 })
+  await hud.waitForTimeout(400)
+  const home = await hudBounds()
+
+  // 按钮上按下拖动：窗口不动
+  const rec = (await hud.locator('#record-btn').boundingBox()) as { x: number; y: number; width: number; height: number }
+  await hud.mouse.move(rec.x + 10, rec.y + 10)
+  await hud.mouse.down()
+  await hud.mouse.move(rec.x - 90, rec.y - 90, { steps: 4 })
+  await hud.mouse.up()
+  await hud.waitForTimeout(200)
+  expect(await hudBounds()).toEqual(home)
+
+  // 空白处（长条左内边距）拖动：窗口跟着动，位置被夹在 workArea 内
+  const bar = (await hud.locator('#hud-card').boundingBox()) as { x: number; y: number; width: number; height: number }
+  await hud.mouse.move(bar.x + 3, bar.y + 26)
+  await hud.mouse.down()
+  await hud.mouse.move(bar.x + 3 - 120, bar.y + 26 - 80, { steps: 6 })
+  await hud.mouse.up()
+  // 合成鼠标事件的 screenX 不是真实屏幕坐标（位移被放大，贴边判定也不可信）：这里只验证「空白处按下能拖动窗口」
+  await expect.poll(async () => JSON.stringify(await hudBounds()) !== JSON.stringify(home)).toBe(true)
+  const wa = await (app as ElectronApplication).evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+  const dropped = await hudBounds()
+  expect(dropped.x).toBeGreaterThanOrEqual(wa.x)
+  expect(dropped.y).toBeGreaterThanOrEqual(wa.y)
+
+  // 再用钩子精确放一次（指针在屏幕中央 → 横排），落在不会被夹取的位置
+  await hudDrag(hud, 'start')
+  await hudDrag(hud, 'move', 0, 0, wa.x + wa.width / 2, wa.y + wa.height / 2)
+  await hudDrag(hud, 'move', 300, -20)
+  await hudDrag(hud, 'end')
+  await expect.poll(async () => (await hudBounds()).x).toBeGreaterThanOrEqual(300)
+  await expect.poll(() => hud.locator('#hud-card').evaluate((el) => Math.round(el.getBoundingClientRect().height)), { timeout: 5000 }).toBe(52)
+  await hud.waitForTimeout(400)
+
+  // 录制前后：右边缘（「停止」与「开始录制」同一位置）保持
+  const barRight = async (): Promise<number> => {
+    const r = await hud.locator('#hud-card').evaluate((el) => el.getBoundingClientRect().right)
+    return (await hudBounds()).x + r
+  }
+  const rightBefore = await barRight()
+  const bottomBefore = (await hudBounds()).y + (await hudBounds()).height
+  await recordAndWait(hud)
+  await expect(hud.locator('#stop-btn')).toBeVisible()
+  await hud.waitForTimeout(400)
+  expect(Math.abs((await barRight()) - rightBefore)).toBeLessThanOrEqual(1)
+  expect((await hudBounds()).y + (await hudBounds()).height).toBe(bottomBefore)
+
+  // 停止 → HUD 隐藏；再显示（activate）回到默认位置
+  const editorPromise = viewPage('editor')
+  await hud.locator('#stop-btn').click()
+  await editorPromise
+  await expect.poll(hudVisible).toBe(false)
+  await (app as ElectronApplication).evaluate(({ app: a }) => {
+    a.emit('activate')
+  })
+  await expect.poll(hudVisible).toBe(true)
+  await expect.poll(async () => (await hudBounds()).x, { timeout: 5000 }).toBe(home.x)
+  expect(Math.abs((await hudBounds()).y - home.y)).toBeLessThanOrEqual(2) // workArea 高度在启动后可能差 1px
+})
+
+test('拖到最左边再开始录制：「停止」与「开始录制」屏幕位置一致（1px 内）', async () => {
+  test.setTimeout(60000)
+  await launch({ SCREENRECORDING_RECORDER_BIN: FAKE, FAKE_RECORDER_MODE: 'normal' })
+  const hud = await viewPage('hud')
+  await expect(hud.locator('#record-btn')).toBeEnabled({ timeout: 20000 })
+  await hud.waitForTimeout(400)
+  await hud.evaluate(() => {
+    const api = (window as unknown as { api: { hud: { dragStart(): void; dragMove(x: number, y: number): void; dragEnd(): Promise<unknown> } } }).api
+    api.hud.dragStart()
+    api.hud.dragMove(-9000, 0)
+    return api.hud.dragEnd()
+  })
+  await hud.waitForTimeout(300)
+  const btnRight = async (sel: string): Promise<number> => {
+    const r = await hud.locator(sel).evaluate((el) => el.getBoundingClientRect().right)
+    return (await hudBounds()).x + r
+  }
+  const before = await btnRight('#record-btn')
+  await recordAndWait(hud)
+  await hud.waitForTimeout(500)
+  expect(Math.abs((await btnRight('#stop-btn')) - before)).toBeLessThanOrEqual(1)
+  const b = await hudBounds()
+  const wa = await (app as ElectronApplication).evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+  expect(b.x).toBeGreaterThanOrEqual(wa.x)
+  const editorPromise = viewPage('editor')
+  await hud.locator('#stop-btn').click()
+  await editorPromise
+})
+
+test('拖动结果：拖到靠左边缘时给出 left 与距离（竖排预留）', async () => {
+  test.setTimeout(40000)
+  await launch({ SCREENRECORDING_RECORDER_BIN: FAKE, FAKE_RECORDER_MODE: 'normal' })
+  const hud = await viewPage('hud')
+  await expect(hud.locator('#record-btn')).toBeEnabled({ timeout: 20000 })
+  await hud.waitForTimeout(400)
+  const r = await hud.evaluate(async () => {
+    const api = (window as unknown as { api: { hud: { dragStart(): void; dragMove(x: number, y: number): void; dragEnd(): Promise<{ edge: string; distance: number }> } } }).api
+    api.hud.dragStart()
+    api.hud.dragMove(-5000, 0)
+    return api.hud.dragEnd()
+  })
+  expect(r.edge).toBe('left')
+  expect(r.distance).toBeGreaterThanOrEqual(0)
+  expect(r.distance).toBeLessThanOrEqual(64)
+})
+
+/** 钩子：开始拖动 / 移动（可带指针屏幕坐标）/ 结束，与真实拖动走同一套 IPC。 */
+async function hudDrag(hud: Page, step: 'start' | 'end'): Promise<{ edge: string; distance: number; orientation?: string } | undefined>
+async function hudDrag(hud: Page, step: 'move', dx: number, dy: number, px?: number, py?: number): Promise<undefined>
+async function hudDrag(hud: Page, step: 'start' | 'move' | 'end', dx = 0, dy = 0, px?: number, py?: number): Promise<unknown> {
+  return hud.evaluate(
+    async ([st, a, b, c, d]) => {
+      const api = (
+        window as unknown as {
+          api: { hud: { dragStart(): void; dragMove(x: number, y: number, px?: number, py?: number): void; dragEnd(): Promise<unknown> } }
+        }
+      ).api
+      if (st === 'start') api.hud.dragStart()
+      else if (st === 'move') api.hud.dragMove(a as number, b as number, (c ?? undefined) as number | undefined, (d ?? undefined) as number | undefined)
+      else return api.hud.dragEnd()
+      return undefined
+    },
+    [step, dx, dy, px ?? null, py ?? null] as const
+  )
+}
+
+const primaryWorkArea = (): Promise<{ x: number; y: number; width: number; height: number }> =>
+  (app as ElectronApplication).evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+
+const VERTICAL_SHOTS = join(__dirname, '../../test-artifacts/hud-vertical')
+async function verticalShot(hud: Page, name: string): Promise<void> {
+  mkdirSync(VERTICAL_SHOTS, { recursive: true })
+  for (const scheme of ['light', 'dark'] as const) {
+    await hud.emulateMedia({ colorScheme: scheme })
+    await hud.addStyleTag({ content: `html{background:${scheme === 'light' ? '#D4DCE8' : '#2A3140'} !important}` })
+    await hud.waitForTimeout(400)
+    await hud.screenshot({ path: join(VERTICAL_SHOTS, `${name}-${scheme}.png`) })
+  }
+  await hud.emulateMedia({ colorScheme: 'light' })
+}
+
+type Box = { x: number; y: number; width: number; height: number }
+const box = async (hud: Page, sel: string): Promise<Box> => (await hud.locator(sel).boundingBox()) as Box
+/** 元素的屏幕矩形（窗口位置 + 元素在窗口内的位置） */
+async function screenBox(hud: Page, sel: string): Promise<Box> {
+  const b = await box(hud, sel)
+  const w = await hudBounds()
+  return { x: w.x + b.x, y: w.y + b.y, width: b.width, height: b.height }
+}
+
+test('竖排：拖到右边变竖排（纵向排列、贴边 16、跟随指针 Y）→ 拖离边缘切回横排（迟滞）→ 再贴边录制，「停止」与「开始录制」重合 → 停止后再显示回到横排默认位置', async () => {
+  test.setTimeout(90000)
+  await launch({ SCREENRECORDING_RECORDER_BIN: FAKE, FAKE_RECORDER_MODE: 'normal' })
+  const hud = await viewPage('hud')
+  await expect(hud.locator('#record-btn')).toBeEnabled({ timeout: 20000 })
+  await hud.waitForTimeout(400)
+  const home = await hudBounds()
+  const wa = await primaryWorkArea()
+  const right = wa.x + wa.width
+  const py = wa.y + Math.round(wa.height / 2)
+
+  // 指针离右边 30：竖排
+  await hudDrag(hud, 'start')
+  await hudDrag(hud, 'move', 200, -100, right - 30, py)
+  await expect.poll(async () => (await box(hud, '#hud-card')).width, { timeout: 5000 }).toBe(80)
+  await hud.waitForTimeout(400)
+  const bar = await screenBox(hud, '#hud-card')
+  expect(Math.round(bar.height)).toBe(323)
+  expect(Math.abs(right - 16 - (bar.x + bar.width))).toBeLessThanOrEqual(1) // 外边缘离屏幕边 16
+  expect(Math.abs(bar.y + bar.height / 2 - py)).toBeLessThanOrEqual(2) // 纵向中心跟随指针
+  const win = await hudBounds()
+  expect(win.x + win.width).toBe(right) // 窗口紧贴屏幕边
+  // 元素按纵向排列、水平居中对齐
+  const ids = ['.close', '#source-display', '#source-window', '#mic-switch', '#record-btn']
+  const boxes = await Promise.all(ids.map((id) => box(hud, id)))
+  for (let i = 1; i < boxes.length; i++) expect(boxes[i].y).toBeGreaterThan(boxes[i - 1].y)
+  const cx = boxes.map((b) => b.x + b.width / 2)
+  expect(Math.max(...cx) - Math.min(...cx)).toBeLessThanOrEqual(2)
+  const modeBox = await box(hud, '#source-display')
+  expect([Math.round(modeBox.width), Math.round(modeBox.height)]).toEqual([64, 52])
+  await expect(hud.locator('#source-display')).toContainText('整个屏幕') // 图标加短字
+  await verticalShot(hud, 'vertical-idle-right')
+
+  // 内侧悬停提示：麦克风设备名（延迟 180ms 出现，朝屏幕内侧）
+  await hud.locator('#mic-switch').hover()
+  await expect.poll(() => hud.locator('#mic-name').evaluate((el) => getComputedStyle(el).opacity), { timeout: 3000 }).toBe('1')
+  const tip = await box(hud, '#mic-name')
+  expect(tip.x + tip.width).toBeLessThanOrEqual(bar.x - win.x + 1) // 在长条左侧（内侧）
+  await expect(hud.locator('#mic-name')).toHaveText('测试麦克风')
+  await verticalShot(hud, 'vertical-mic-tooltip')
+  await hud.mouse.move(2, 2)
+
+  // 选择窗口抽屉：朝屏幕内侧（贴右向左），与长条相距 10
+  await hud.locator('#source-window').click()
+  await expect(hud.locator('[data-window-id]')).toHaveCount(1)
+  await hud.waitForTimeout(400)
+  const barBox = await box(hud, '#hud-card')
+  const drawer = await box(hud, '[aria-label="选择应用窗口"]')
+  expect(drawer.x + drawer.width).toBeLessThan(barBox.x)
+  expect(Math.abs(barBox.x - (drawer.x + drawer.width) - 10)).toBeLessThanOrEqual(1)
+  expect(Math.round(drawer.width)).toBe(368)
+  expect((await screenBox(hud, '#hud-card')).y).toBeCloseTo(bar.y, 0) // 展开抽屉时长条不动
+  await verticalShot(hud, 'vertical-window-drawer')
+  await hud.locator('[data-window-id="42"]').click() // 选定后抽屉收起
+  await expect(hud.locator('[data-window-id]')).toHaveCount(0)
+  await hud.locator('#source-display').click()
+
+  // 指针移到离右边 100（≤120）：仍竖排；> 120：切回横排；之后回到 100（> 64）：仍横排
+  await hudDrag(hud, 'move', 100, -100, right - 100, py)
+  await hud.waitForTimeout(200)
+  expect(Math.round((await box(hud, '#hud-card')).width)).toBe(80)
+  await hudDrag(hud, 'move', 100, -100, right - 130, py)
+  await expect.poll(async () => Math.round((await box(hud, '#hud-card')).height), { timeout: 5000 }).toBe(52)
+  const horiz = await screenBox(hud, '#hud-card')
+  // 横排跟随指针：指针在长条范围内（长条宽 > 2×130，被夹在 workArea 右边内，所以不是正中）
+  expect(horiz.x).toBeLessThanOrEqual(right - 130)
+  expect(horiz.x + horiz.width).toBeGreaterThanOrEqual(right - 130)
+  expect(horiz.x + horiz.width).toBeLessThanOrEqual(right)
+  await hudDrag(hud, 'move', 100, -100, right - 100, py)
+  await hud.waitForTimeout(300)
+  expect(Math.round((await box(hud, '#hud-card')).height)).toBe(52)
+
+  // 贴左：竖排在左边
+  await hudDrag(hud, 'move', 0, 0, wa.x + 20, py)
+  await expect.poll(async () => Math.round((await box(hud, '#hud-card')).width), { timeout: 5000 }).toBe(80)
+  await hud.waitForTimeout(400)
+  expect((await hudBounds()).x).toBe(wa.x)
+  expect(Math.abs((await screenBox(hud, '#hud-card')).x - (wa.x + 16))).toBeLessThanOrEqual(1)
+  await verticalShot(hud, 'vertical-idle-left')
+
+  // 回右边松手；竖排下开始录制：「停止」与「开始录制」重合，底边固定、向上延展，计时在「停止」正上方
+  await hudDrag(hud, 'move', 0, 0, right - 20, py)
+  await expect.poll(async () => (await hudBounds()).x + (await hudBounds()).width, { timeout: 5000 }).toBe(right)
+  await hud.waitForTimeout(400)
+  const end = (await hudDrag(hud, 'end')) as { edge: string; orientation?: string }
+  expect(end.orientation).toBe('vertical-right')
+  expect(end.edge).toBe('right')
+  const recBox = await screenBox(hud, '#record-btn')
+  const barBefore = await screenBox(hud, '#hud-card')
+  await recordAndWait(hud)
+  await expect(hud.locator('#stop-btn')).toBeVisible()
+  await hud.waitForTimeout(500)
+  const stopBox = await screenBox(hud, '#stop-btn')
+  for (const k of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(stopBox[k] - recBox[k])).toBeLessThanOrEqual(1)
+  const barAfter = await screenBox(hud, '#hud-card')
+  expect(Math.round(barAfter.height)).toBe(367)
+  expect(Math.abs(barAfter.y + barAfter.height - (barBefore.y + barBefore.height))).toBeLessThanOrEqual(1) // 底边固定
+  const timer = await screenBox(hud, '#timer')
+  expect(timer.y + timer.height).toBeLessThanOrEqual(stopBox.y) // 计时在「停止」正上方
+  expect(Math.abs(timer.x + timer.width / 2 - (stopBox.x + stopBox.width / 2))).toBeLessThanOrEqual(2)
+  await verticalShot(hud, 'vertical-recording')
+
+  // 停止 → 编辑器打开、HUD 隐藏；再显示回到横排默认位置
+  const editorPromise = viewPage('editor')
+  await hud.locator('#stop-btn').click()
+  await editorPromise
+  await expect.poll(hudVisible).toBe(false)
+  await (app as ElectronApplication).evaluate(({ app: a }) => {
+    a.emit('activate')
+  })
+  await expect.poll(hudVisible).toBe(true)
+  await expect.poll(async () => Math.round((await box(hud, '#hud-card')).height), { timeout: 5000 }).toBe(52)
+  await expect.poll(async () => (await hudBounds()).x, { timeout: 5000 }).toBe(home.x)
+  expect(Math.abs((await hudBounds()).y - home.y)).toBeLessThanOrEqual(2)
+})
+
+test('竖排：靠上时展开抽屉，抽屉被夹进工作区而长条不动；出错卡在原边内侧展开', async () => {
+  test.setTimeout(60000)
+  await launch({ SCREENRECORDING_RECORDER_BIN: FAKE, FAKE_RECORDER_MODE: 'normal' })
+  const hud = await viewPage('hud')
+  await expect(hud.locator('#record-btn')).toBeEnabled({ timeout: 20000 })
+  await hud.waitForTimeout(400)
+  const wa = await primaryWorkArea()
+  await hudDrag(hud, 'start')
+  await hudDrag(hud, 'move', 0, 0, wa.x + 20, wa.y - 200) // 指针在屏幕上方之外：长条夹在 workArea 顶部 16px 内
+  await expect.poll(async () => Math.round((await box(hud, '#hud-card')).width), { timeout: 5000 }).toBe(80)
+  await hud.waitForTimeout(400)
+  await hudDrag(hud, 'end')
+  const top = await screenBox(hud, '#hud-card')
+  expect(Math.abs(top.y - (wa.y + 16))).toBeLessThanOrEqual(1)
+  await hud.locator('#source-window').click()
+  await expect(hud.locator('[data-window-id]')).toHaveCount(1)
+  await hud.waitForTimeout(500)
+  const open = await screenBox(hud, '#hud-card')
+  expect(Math.abs(open.y - top.y)).toBeLessThanOrEqual(1) // 长条不动
+  const win = await hudBounds()
+  expect(win.y).toBeGreaterThanOrEqual(wa.y) // 窗口不伸进菜单栏
+  const drawer = await screenBox(hud, '[aria-label="选择应用窗口"]')
+  expect(drawer.y).toBeGreaterThanOrEqual(wa.y + 16 - 1) // 抽屉也不钻进菜单栏
+})
+
+test('竖排：录制出错时出错卡在原边内侧展开（贴边 16、纵向居中于长条），重试后回到竖排长条', async () => {
+  test.setTimeout(60000)
+  await launch({ SCREENRECORDING_RECORDER_BIN: FAKE, FAKE_RECORDER_MODE: 'crash' })
+  const hud = await viewPage('hud')
+  await expect(hud.locator('#record-btn')).toBeEnabled({ timeout: 20000 })
+  await hud.waitForTimeout(400)
+  const wa = await primaryWorkArea()
+  const right = wa.x + wa.width
+  const py = wa.y + Math.round(wa.height / 2)
+  await hudDrag(hud, 'start')
+  await hudDrag(hud, 'move', 0, 0, right - 20, py)
+  await expect.poll(async () => Math.round((await box(hud, '#hud-card')).width), { timeout: 5000 }).toBe(80)
+  await hudDrag(hud, 'end')
+  await hud.waitForTimeout(300)
+  const barBefore = await screenBox(hud, '#hud-card')
+  await hud.locator('#record-btn').click()
+  await expect(hud.locator('[role="alert"]')).toBeVisible({ timeout: 30000 })
+  await hud.waitForTimeout(500)
+  const card = await screenBox(hud, '[role="alert"]')
+  expect(Math.round(card.width)).toBe(440)
+  expect(Math.abs(right - 16 - (card.x + card.width))).toBeLessThanOrEqual(1)
+  // 以出错前长条（录制中已加高 44，底边固定）的纵向中心为中心
+  const cardCenter = card.y + card.height / 2
+  const diffs = [323, 367].map((h) => Math.abs(cardCenter - (barBefore.y + barBefore.height - h / 2)))
+  expect(Math.min(...diffs)).toBeLessThanOrEqual(2)
+  await verticalShot(hud, 'vertical-error')
+  await hud.locator('#error-retry').click()
+  await expect(hud.locator('#hud-card')).toBeVisible()
+  await hud.waitForTimeout(500)
+  const barAfter = await screenBox(hud, '#hud-card')
+  expect(Math.abs(barAfter.y - barBefore.y)).toBeLessThanOrEqual(1)
+  expect(Math.abs(barAfter.x - barBefore.x)).toBeLessThanOrEqual(1)
+})
+
+test('吸附：横排松手时水平离中心 ≤ 80 且底边离 workArea 底 ≤ 48 → 回默认位置；否则停在原处', async () => {
+  test.setTimeout(40000)
+  await launch({ SCREENRECORDING_RECORDER_BIN: FAKE, FAKE_RECORDER_MODE: 'normal' })
+  const hud = await viewPage('hud')
+  await expect(hud.locator('#record-btn')).toBeEnabled({ timeout: 20000 })
+  await hud.waitForTimeout(400)
+  const home = await hudBounds()
+  // 偏右 60、上移 20（底边离 workArea 底 44）：吸附
+  await hudDrag(hud, 'start')
+  await hudDrag(hud, 'move', 60, -20)
+  await hudDrag(hud, 'end')
+  await hud.waitForTimeout(200)
+  expect(await hudBounds()).toEqual(home)
+  // 偏右 120：不吸附
+  await hudDrag(hud, 'start')
+  await hudDrag(hud, 'move', 120, 0)
+  await hudDrag(hud, 'end')
+  await hud.waitForTimeout(200)
+  expect((await hudBounds()).x).toBe(home.x + 120)
+  // 回到中间但上移 100（底边离底 124）：不吸附
+  await hudDrag(hud, 'start')
+  await hudDrag(hud, 'move', -120, -100)
+  await hudDrag(hud, 'end')
+  await hud.waitForTimeout(200)
+  expect((await hudBounds()).y).toBe(home.y - 100)
+})
+
+/** 假录制一次并停止，返回自动打开的编辑器页面和会话目录。 */
+async function recordOnce(): Promise<{ editor: Page; dir: string }> {
+  const hud = await viewPage('hud')
+  await recordAndWait(hud)
+  const editorPromise = viewPage('editor')
+  await hud.locator('#stop-btn').click()
+  const editor = await editorPromise
+  await expect(editor.locator('#preview-canvas')).toBeVisible({ timeout: 20000 })
+  const dirs = await sessionDirs()
+  expect(dirs).toHaveLength(1)
+  return { editor, dir: dirs[0] }
+}
+
+const editorWindowCount = (): Promise<number> =>
+  (app as ElectronApplication).evaluate(
+    ({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && w.webContents.getURL().includes('view=editor')).length
+  )
+const closeEditors = (): Promise<void> =>
+  (app as ElectronApplication).evaluate(({ BrowserWindow }) => {
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && w.webContents.getURL().includes('view=editor')) w.close()
+  })
+
+for (const choice of ['delete', 'save', 'cancel'] as const) {
+  test(`关闭新录制的编辑器：选「${choice}」`, async () => {
+    test.setTimeout(60000)
+    await launch({ SCREENRECORDING_RECORDER_BIN: FAKE, FAKE_RECORDER_MODE: 'normal', SCREENRECORDING_TEST_CLOSE_CHOICE: choice })
+    const { dir } = await recordOnce()
+    await closeEditors()
+    if (choice === 'cancel') {
+      await new Promise((r) => setTimeout(r, 800))
+      expect(await editorWindowCount()).toBe(1)
+      expect(existsSync(dir)).toBe(true)
+      expect(existsSync(join(dir, 'project.json'))).toBe(false)
+      // 收尾：把选择改成保存，App 才能正常退出
+      await (app as ElectronApplication).evaluate(() => {
+        process.env['SCREENRECORDING_TEST_CLOSE_CHOICE'] = 'save'
+      })
+    } else {
+      await expect.poll(editorWindowCount, { timeout: 10000 }).toBe(0)
+      if (choice === 'save') expect(existsSync(join(dir, 'project.json'))).toBe(true)
+      else await expect.poll(() => existsSync(dir), { timeout: 10000 }).toBe(false) // 已移到废纸篓
+    }
+  })
+}
+
+test('新录制导出成功后关闭：不再询问删除；未改动直接关闭', async () => {
+  test.setTimeout(60000)
+  // 选 cancel：若还会询问，窗口就关不掉
+  await launch({ SCREENRECORDING_RECORDER_BIN: FAKE, FAKE_RECORDER_MODE: 'normal', SCREENRECORDING_TEST_CLOSE_CHOICE: 'cancel' })
+  const { editor } = await recordOnce()
+  await editor.evaluate(() => (window as unknown as { __editorTest: { store: { markExported(): void } } }).__editorTest.store.markExported())
+  await closeEditors()
+  await expect.poll(editorWindowCount, { timeout: 10000 }).toBe(0)
+})
+
+test('已有录制（出错后打开）：改动后关闭，选「不保存」不落盘，选「保存」落盘', async () => {
+  test.setTimeout(90000)
+  for (const choice of ['discard', 'save'] as const) {
+    await launch({
+      SCREENRECORDING_RECORDER_BIN: FAKE,
+      FAKE_RECORDER_MODE: 'error-stop',
+      FAKE_RECORDER_ERROR_AFTER_MS: '2000',
+      SCREENRECORDING_TEST_CLOSE_CHOICE: choice
+    })
+    const hud = await viewPage('hud')
+    await expect(hud.locator('#record-btn')).toBeEnabled({ timeout: 20000 })
+    await hud.locator('#record-btn').click()
+    await expect(hud.locator('#error-open-saved')).toBeVisible({ timeout: 20000 })
+    const editorPromise = viewPage('editor')
+    await hud.locator('#error-open-saved').click()
+    const editor = await editorPromise
+    await expect(editor.locator('#preview-canvas')).toBeVisible({ timeout: 20000 })
+    const dir = (await sessionDirs())[0]
+    await editor.evaluate(() => {
+      const s = (window as unknown as { __editorTest: { store: { setCursor(p: { size: number }): void } } }).__editorTest.store
+      s.setCursor({ size: 2 })
+    })
+    await closeEditors()
+    await expect.poll(editorWindowCount, { timeout: 10000 }).toBe(0)
+    expect(existsSync(dir)).toBe(true) // 非新录制：绝不删除
+    expect(existsSync(join(dir, 'project.json'))).toBe(choice === 'save')
+    await app?.close().catch(() => undefined)
+    app = null
+    rmSync(tmp, { recursive: true, force: true })
+    tmp = mkdtempSync(join(tmpdir(), 'sr-flow-'))
+  }
 })
 
 test('键盘：焦点在长条上按 Enter 开始录制；录制中 Esc 不收起，空格在「停止」上停止录制', async () => {

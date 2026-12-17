@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 编辑器窗口（?view=editor&dir=<录制目录>）：打开录制 → 预览 / 参数面板 / 时间轴 / 导出弹窗。
-// 修改经 stores/editor 的 action 进入 project，自动保存写 project.json。
+// 修改经 stores/editor 的 action 进入 project，手动保存（⌘S）写 project.json；关闭窗口时由主进程询问是否保存。。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import EditorLoading from '../components/editor/EditorLoading.vue'
@@ -11,7 +11,6 @@ import PreviewStage from '../components/editor/PreviewStage.vue'
 import Timeline from '../components/timeline/Timeline.vue'
 import UiButton from '../components/ui/UiButton.vue'
 import UiIcon from '../components/ui/UiIcon.vue'
-import { createAutosave } from '../editor/autosave'
 import { useEditorStore } from '../stores/editor'
 import { isCommandOnly } from '../platform'
 
@@ -29,13 +28,20 @@ function openExport(): void {
   if (store.previewReady) exportOpen.value = true
 }
 
-const autosave = createAutosave(async () => {
-  const snap = store.snapshot()
-  if (snap) await window.api.project.save(store.dir, snap)
-})
+/** 保存；失败时让主进程弹出错误提示（保持未保存状态） */
+async function saveNow(): Promise<void> {
+  try {
+    await store.save()
+  } catch (err) {
+    await window.api.editor.saveFailed(err instanceof Error ? err.message : String(err))
+  }
+}
+
+// 把状态告诉主进程：关闭窗口时据此询问；mac 上还用它设置红色关闭钮的圆点
 watch(
-  () => store.revision,
-  () => autosave.schedule()
+  () => [!store.loading && !store.error && !!store.project, store.dirty, store.persisted, exporting.value] as const,
+  ([ready, dirty, persisted, busy]) => window.api.editor.report({ ready, dirty, persisted, exporting: busy }),
+  { immediate: true }
 )
 
 /** 焦点在这些控件上时，空格 / 方向键 / 删除键交给控件自己 */
@@ -49,6 +55,11 @@ function ownsKeys(target: EventTarget | null): boolean {
 }
 
 function onKeydown(e: KeyboardEvent): void {
+  if (isCommandOnly(e) && e.key.toLowerCase() === 's') {
+    e.preventDefault() // 导出弹窗打开时也可以保存（不影响导出）
+    if (store.project) void saveNow()
+    return
+  }
   if (exportOpen.value) return // 导出弹窗打开时，编辑快捷键一律不响应（弹窗自己处理 Esc / Tab）
   if (isCommandOnly(e) && e.key.toLowerCase() === 'e') {
     e.preventDefault()
@@ -74,9 +85,16 @@ function onKeydown(e: KeyboardEvent): void {
   }
 }
 
+let offSaveRequest: (() => void) | undefined
+
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
-  window.addEventListener('beforeunload', autosave.flushNow)
+  offSaveRequest = window.api.editor.onSaveRequest((id) => {
+    store
+      .save()
+      .then(() => window.api.editor.saveResult(id, true))
+      .catch((err: unknown) => window.api.editor.saveResult(id, false, err instanceof Error ? err.message : String(err)))
+  })
   void store.open(dir)
   // 测试钩子（和 dev 测试页同类）：e2e 通过它调用 store action、读取播放统计
   ;(window as unknown as { __editorTest: unknown }).__editorTest = { store }
@@ -84,9 +102,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
-  window.removeEventListener('beforeunload', autosave.flushNow)
-  autosave.flushNow()
-  autosave.dispose()
+  offSaveRequest?.()
 })
 
 function revealFolder(): void {

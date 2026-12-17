@@ -2,11 +2,19 @@
 // 横排长条（方向一）：关闭 | 整个屏幕 / 选择窗口 | 麦克风 | [计时] 开始录制。
 // 录制中同一条长条原地变形：「开始录制」变「停止」（同一个 104×36 按钮），左侧加固定 88px 的计时区，其余控件禁用。
 // 高 52，Tab 顺序即 DOM 顺序；← → 在两个录制对象之间切换。
+// 贴边竖排（方向 B「图标加短字」）：同一套控件、同一套状态，只换布局——宽 80，图标在上、11px 短字在下；
+// 麦克风设备名与「关闭」的文字放进内侧悬停提示；录制中计时在「停止」正上方（红点在上、数字在下）。
 import { computed } from 'vue'
 import UiIcon from '../ui/UiIcon.vue'
 import UiSwitch from '../ui/UiSwitch.vue'
 
 const props = defineProps<{
+  /** 朝向：横排 / 贴左竖排 / 贴右竖排；默认横排 */
+  orientation?: 'horizontal' | 'vertical-left' | 'vertical-right'
+  /** 竖排时长条要反向补偿的纵向位移（窗口被夹进工作区后，长条留在原屏幕位置） */
+  barShift?: number
+  /** 麦克风提示胶囊正在显示：不再叠加设备名悬停提示 */
+  micNoticeShown?: boolean
   phase: 'idle' | 'recording' | 'stopping'
   seconds: number
   source: 'display' | 'window'
@@ -18,6 +26,8 @@ const props = defineProps<{
   screenMissing: boolean
   degraded: boolean
 }>()
+const vertical = computed(() => props.orientation === 'vertical-left' || props.orientation === 'vertical-right')
+const iconMode = computed(() => (vertical.value ? 17 : 16))
 const mic = defineModel<boolean>('mic', { required: true })
 const emit = defineEmits<{ close: []; choose: [source: 'display' | 'window']; start: []; stop: [] }>()
 
@@ -40,7 +50,8 @@ function onPrimary(): void {
 }
 
 function onModeKey(e: KeyboardEvent, current: 'display' | 'window'): void {
-  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+  const keys = vertical.value ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight']
+  if (!keys.includes(e.key)) return
   e.preventDefault()
   const next = current === 'display' ? 'window' : 'display'
   emit('choose', next)
@@ -50,10 +61,19 @@ function onModeKey(e: KeyboardEvent, current: 'display' | 'window'): void {
 </script>
 
 <template>
-  <section id="hud-card" class="bar" aria-label="新建录屏" tabindex="-1">
-    <button type="button" class="close" aria-label="关闭" :disabled="locked" @click="emit('close')">
-      <UiIcon name="x" :size="16" />
-    </button>
+  <section
+    id="hud-card"
+    :class="['bar', { v: vertical }, orientation === 'vertical-left' ? 'v-left' : orientation === 'vertical-right' ? 'v-right' : '']"
+    :style="vertical && barShift ? { translate: `0 ${barShift}px` } : undefined"
+    aria-label="新建录屏"
+    tabindex="-1"
+  >
+    <span class="tip-anchor">
+      <button type="button" class="close" aria-label="关闭" :disabled="locked" @click="emit('close')">
+        <UiIcon name="x" :size="16" />
+      </button>
+      <span v-if="vertical" class="vtip" aria-hidden="true">关闭</span>
+    </span>
     <span class="divider" />
 
     <div class="modes" role="radiogroup" aria-label="录制对象">
@@ -67,7 +87,7 @@ function onModeKey(e: KeyboardEvent, current: 'display' | 'window'): void {
         @click="emit('choose', 'display')"
         @keydown="onModeKey($event, 'display')"
       >
-        <UiIcon name="monitor" :size="16" />
+        <UiIcon name="monitor" :size="iconMode" />
         <span>整个屏幕</span>
       </button>
       <button
@@ -81,18 +101,23 @@ function onModeKey(e: KeyboardEvent, current: 'display' | 'window'): void {
         @click="emit('choose', 'window')"
         @keydown="onModeKey($event, 'window')"
       >
-        <UiIcon name="app-window" :size="16" />
+        <UiIcon name="app-window" :size="iconMode" />
         <span id="source-window-label" class="mode-label" :title="windowLabel || undefined">{{ windowLabel || '选择窗口' }}</span>
       </button>
     </div>
     <span class="divider" />
 
-    <div :class="['mic', { locked }]">
-      <span :class="['mic-icon', { off: !mic || micDisabled }]">
-        <UiIcon :name="mic && !micDisabled ? 'mic' : 'mic-off'" :size="16" />
-      </span>
-      <span id="mic-name" :class="['mic-name', { off: !mic || micDisabled }]" :title="micName">{{ micName }}</span>
-      <UiSwitch id="mic-switch" v-model="mic" label="麦克风" :disabled="micDisabled || locked" />
+    <div :class="['tip-anchor', { 'no-tip': micNoticeShown }]">
+      <div :class="['mic', { locked }]">
+        <span :class="['mic-icon', { off: !mic || micDisabled }]">
+          <UiIcon :name="mic && !micDisabled ? 'mic' : 'mic-off'" :size="16" />
+        </span>
+        <!-- 竖排：设备名放进内侧悬停提示（同一个元素，id 不变） -->
+        <span id="mic-name" :class="['mic-name', { off: !mic || micDisabled, vtip: vertical }]" :title="vertical ? undefined : micName">{{ micName }}</span>
+        <UiSwitch id="mic-switch" v-model="mic" label="麦克风" :disabled="micDisabled || locked" />
+      </div>
+      <!-- 竖排：未展开抽屉时，麦克风未授权提示放在麦克风组内侧 -->
+      <div v-if="vertical" class="v-notice-slot"><slot name="mic-notice" /></div>
     </div>
     <span class="divider" />
 
@@ -110,7 +135,7 @@ function onModeKey(e: KeyboardEvent, current: 'display' | 'window'): void {
       @click="onPrimary"
     >
       <span :key="phase" class="content">
-        <UiIcon v-if="phase === 'stopping'" name="loader-circle" :size="14" spin />
+        <UiIcon v-if="phase === 'stopping'" name="loader-circle" :size="vertical ? 13 : 14" spin />
         <UiIcon v-else-if="phase === 'recording'" name="square" :size="12" class="sq" />
         <span v-else class="badge"><span class="core" /></span>
         <span>{{ phase === 'stopping' ? '停止中' : phase === 'recording' ? '停止' : '开始录制' }}</span>
@@ -380,6 +405,184 @@ button:focus-visible {
   background: var(--border-strong);
 }
 
+/* ---- 竖排（方向 B）---- */
+.tip-anchor {
+  display: contents; /* 横排：不产生盒子 */
+}
+.bar.v {
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 80px;
+  height: auto;
+  padding: 9px 8px; /* 含 1px 描边，整体高 323（录制中 367） */
+  /* 窗口上下只留 16px：阴影收小，不被窗口边缘切掉 */
+  box-shadow:
+    0 4px 12px rgba(15, 23, 42, 0.14),
+    0 1px 3px rgba(15, 23, 42, 0.06);
+  --enter-x: 8px;
+  animation: vbar-in 140ms var(--ease-out);
+}
+.bar.v.v-left {
+  --enter-x: -8px;
+}
+.bar.v .divider {
+  width: 40px;
+  height: 1px;
+}
+.bar.v .tip-anchor {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-self: stretch;
+}
+.bar.v .modes {
+  flex-direction: column;
+  gap: 6px;
+}
+.bar.v .mode {
+  width: 64px;
+  height: 52px;
+  padding: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 1.2;
+}
+.bar.v .mode-label {
+  max-width: 56px;
+}
+.bar.v .mic {
+  width: 64px;
+  height: 56px;
+  padding: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+}
+.bar.v .timer-slot {
+  width: 64px;
+  height: 38px;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: -2px; /* 计时与按钮的间距 6（长条其余子块间距 8） */
+  animation: vtimer-in 180ms var(--ease-out);
+}
+.bar.v .live-dot {
+  width: 7px;
+  height: 7px;
+}
+.bar.v .timer {
+  font-size: 12px;
+  line-height: 1.15;
+}
+.bar.v .record {
+  width: 64px;
+  height: 54px;
+  padding: 0;
+  font-size: 11px;
+  line-height: 1.2;
+}
+.bar.v .record.live:not(.stopping) {
+  font-size: 12px;
+}
+.bar.v .content {
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* 内侧悬停提示：悬停 180ms 后出现，离开立即消失；键盘聚焦同样显示 */
+.vtip {
+  position: absolute;
+  top: 50%;
+  padding: 5px 10px;
+  border-radius: var(--radius-md);
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.18);
+  pointer-events: none;
+  z-index: 5;
+  opacity: 0;
+  transform: translateY(-50%) translateX(var(--tip-x, 0));
+  transition:
+    opacity 100ms ease-out,
+    transform 100ms ease-out;
+}
+.bar.v-right .vtip {
+  right: calc(100% + 19px); /* 距竖条外沿 10px（子块距外沿 9px） */
+  --tip-x: -4px;
+}
+.bar.v-left .vtip {
+  left: calc(100% + 19px);
+  --tip-x: 4px;
+}
+.bar.v .tip-anchor:hover .vtip,
+.bar.v .tip-anchor:has(:focus-visible) .vtip {
+  opacity: 1;
+  transform: translateY(-50%);
+  transition:
+    opacity 140ms ease-out 180ms,
+    transform 140ms ease-out 180ms;
+}
+.bar.v .tip-anchor.no-tip .vtip {
+  display: none;
+}
+.bar .mic .mic-name.vtip,
+.bar .mic.locked .mic-name.vtip {
+  max-width: 260px;
+  color: #f8fafc;
+}
+.v-notice-slot {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 5;
+}
+.bar.v-right .v-notice-slot {
+  right: calc(100% + 19px);
+}
+.bar.v-left .v-notice-slot {
+  left: calc(100% + 19px);
+}
+@media (prefers-color-scheme: dark) {
+  .bar.v {
+    box-shadow:
+      0 4px 12px rgba(0, 0, 0, 0.36),
+      0 1px 3px rgba(0, 0, 0, 0.2);
+  }
+  .vtip {
+    background: #232b3a;
+    color: #f8fafc;
+    border: 1px solid #333e52;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.36);
+  }
+}
+@keyframes vbar-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--enter-x)) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes vtimer-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @keyframes content-in {
   from {
     opacity: 0;
@@ -411,8 +614,16 @@ button:focus-visible {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .bar {
+  .bar,
+  .bar.v {
     animation: bar-fade 80ms linear;
+  }
+  .bar.v .timer-slot {
+    animation: bar-fade 80ms linear;
+  }
+  .vtip {
+    transform: translateY(-50%) !important;
+    transition: opacity 80ms linear !important;
   }
   .content {
     animation: bar-fade 80ms linear;

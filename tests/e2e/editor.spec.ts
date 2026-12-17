@@ -42,6 +42,7 @@ interface StoreLite {
   setZoomScale(id: string, scale: number): void
   addZoom(): ZoomLite | null
   deleteZoom(id: string): void
+  save(): Promise<void>
   playbackStats(): { frames: number; playingMs: number; fps: number }
 }
 type Win = { page: Page; id: number }
@@ -144,6 +145,8 @@ async function ready(win: Win): Promise<void> {
 const canvasPng = (page: Page): Promise<string> =>
   page.evaluate(() => (document.getElementById('preview-canvas') as HTMLCanvasElement).toDataURL('image/png'))
 
+/** 手动保存（等同 ⌘S）：编辑器不再自动保存 */
+const flush = (page: Page): Promise<void> => store(page, (s) => s.save())
 const projectJson = (dir: string): ProjectLite => JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8')) as ProjectLite
 
 test('打开：3 秒内退出加载态，画布有画面；浅色/深色 × 1440×900 / 1100×700 截图', async () => {
@@ -312,16 +315,19 @@ test('改缩放倍数：project.json 里 scale 与 origin: manual 已保存（�
     s.setZoomScale('auto-1', 2.5)
   })
   await expect(win.page.getByTestId('zoom-card').getByText('2.5×')).toBeVisible()
+  await flush(win.page)
   await expect.poll(() => projectJson(dir).zooms.find((z) => z.id === 'auto-1')?.scale, { timeout: 3000 }).toBe(2.5)
   expect(projectJson(dir).zooms.find((z) => z.id === 'auto-1')?.origin).toBe('manual')
 
   // 滑块键盘：→ 加一档（0.1×）
   await win.page.getByRole('slider', { name: '放大倍数' }).focus()
   await win.page.keyboard.press('ArrowRight')
+  await flush(win.page)
   await expect.poll(() => projectJson(dir).zooms.find((z) => z.id === 'auto-1')?.scale, { timeout: 3000 }).toBe(2.6)
   // 删除键删除选中片段
   await win.page.locator('body').click({ position: { x: 5, y: 5 } })
   await win.page.keyboard.press('Delete')
+  await flush(win.page)
   await expect.poll(() => projectJson(dir).zooms.some((z) => z.id === 'auto-1'), { timeout: 3000 }).toBe(false)
   await closeWindow(win)
 })
@@ -372,11 +378,13 @@ test('改背景、留白、光标大小：画面变化、已保存；关闭窗�
   await expect(win.page.getByText('1.7×')).toBeVisible()
   await expect.poll(async () => (await canvasPng(win.page)) !== p1, { timeout: 5000 }).toBe(true)
 
-  // 立即关闭窗口（不等 500ms 防抖）：关闭前必须保存
+  // 未保存时 project.json 不存在；按 ⌘S（Windows 为 Ctrl+S）后才写入
+  expect(existsSync(join(dir, 'project.json'))).toBe(false)
+  await win.page.locator('body').click({ position: { x: 5, y: 5 } })
+  await win.page.keyboard.press(process.platform === 'darwin' ? 'Meta+S' : 'Control+S')
+  await expect.poll(() => (existsSync(join(dir, 'project.json')) ? projectJson(dir).frame.padding : -1), { timeout: 5000 }).toBeCloseTo(0.11, 5)
+  expect(await store(win.page, (s) => (s as unknown as { dirty: boolean }).dirty)).toBe(false)
   await closeWindow(win)
-  await expect
-    .poll(() => (existsSync(join(dir, 'project.json')) ? projectJson(dir).frame.padding : -1), { timeout: 5000 })
-    .toBeCloseTo(0.11, 5)
   const saved = projectJson(dir)
   expect(saved.background).toEqual({ type: 'wallpaper', value: 'wallpaper-2' })
   expect(saved.cursor.size).toBeCloseTo(1.7, 5)
@@ -418,4 +426,21 @@ test('连续播放 5 秒的平均渲染帧率', async () => {
   expect(stats.playingMs).toBeGreaterThan(4500)
   expect(stats.fps).toBeGreaterThanOrEqual(50)
   await closeWindow(win)
+})
+
+test('不保存就关闭的改动不会落盘：重开后还是原样', async () => {
+  const dir = newSession()
+  const win = await openEditor(dir)
+  await ready(win)
+  await store(win.page, (s) => {
+    s.selectZoom('auto-1')
+    s.setZoomScale('auto-1', 2.5)
+  })
+  expect(await store(win.page, (s) => (s as unknown as { dirty: boolean }).dirty)).toBe(true)
+  await closeWindow(win)
+  expect(existsSync(join(dir, 'project.json'))).toBe(false)
+  const win2 = await openEditor(dir)
+  await ready(win2)
+  expect(await store(win2.page, (s) => s.project.zooms.find((z) => z.id === 'auto-1')?.scale)).not.toBe(2.5)
+  await closeWindow(win2)
 })

@@ -35,6 +35,7 @@ interface StoreLite {
   trim: { start: number; end: number }
   seek(t: number): Promise<void>
   selectZoom(id: string | null): void
+  save(): Promise<void>
 }
 type Win = { page: Page; id: number }
 
@@ -123,6 +124,8 @@ const store = <T>(page: Page, fn: (s: StoreLite) => T | Promise<T>): Promise<T> 
     [fn.toString()]
   ) as Promise<T>
 
+/** 手动保存（等同 ⌘S）：编辑器不再自动保存 */
+const flush = (page: Page): Promise<void> => store(page, (s) => s.save())
 const projectJson = (dir: string): ProjectLite => JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8')) as ProjectLite
 const zoomOf = (dir: string, id: string): ZoomLite | undefined => projectJson(dir).zooms.find((z) => z.id === id)
 
@@ -225,11 +228,12 @@ test('1280×713：时间轴 / 参数区 / 导出按钮都在视口内且不重�
   await setTheme(win, 'light')
 })
 
-test('缩放片段：选中 / 拖动 / 拉长不越界 / 方向键 / Delete，拖动中不保存、松手后保存', async () => {
+test('缩放片段：选中 / 拖动 / 拉长不越界 / 方向键 / Delete，松手后保存（⌘S）', async () => {
   test.setTimeout(90000)
   const dir = newSession()
   const win = await openEditor(dir, 1280, 713)
   const page = win.page
+  await flush(page) // 先落盘一份基线（编辑器不自动保存）
 
   // 选中 + 点空白取消
   await block(page, 'auto-1').click()
@@ -243,7 +247,7 @@ test('缩放片段：选中 / 拖动 / 拉长不越界 / 方向键 / Delete，�
   const b1 = await box(block(page, 'auto-1'))
   const startBefore = zoomOf(dir, 'auto-1')!.start
   await drag(page, { x: b1.x + b1.width / 2, y: b1.y + b1.height / 2 }, { x: b1.x + b1.width / 2 + 60, y: b1.y + b1.height / 2 }, async () => {
-    await page.waitForTimeout(900) // 大于自动保存防抖（500ms）
+    await page.waitForTimeout(900)
     expect(zoomOf(dir, 'auto-1')!.start).toBeCloseTo(startBefore, 5)
     expect(zoomOf(dir, 'auto-1')!.origin).toBe('auto')
     await expect(page.getByTestId('zoom-badge')).toBeVisible() // 拖动中的时间浮标
@@ -253,6 +257,7 @@ test('缩放片段：选中 / 拖动 / 拉长不越界 / 方向键 / Delete，�
   expect(moved.origin).toBe('manual')
   expect(moved.start).toBeGreaterThan(startBefore + 0.3)
   expect(moved.end - moved.start).toBeCloseTo(1.5, 5) // 长度不变
+  await flush(page)
   await expect.poll(() => zoomOf(dir, 'auto-1')?.origin, { timeout: 3000 }).toBe('manual')
   expect(zoomOf(dir, 'auto-1')!.start).toBeCloseTo(moved.start, 5)
 
@@ -263,6 +268,7 @@ test('缩放片段：选中 / 拖动 / 拉长不越界 / 方向键 / Delete，�
   const auto2 = await store(page, (s) => s.project.zooms.find((z) => z.id === 'auto-2')!)
   expect(grown.end).toBeLessThanOrEqual(auto2.start + 1e-6)
   expect(grown.end).toBeGreaterThanOrEqual(moved.end - 1e-6)
+  await flush(page)
   await expect.poll(() => zoomOf(dir, 'auto-1')?.end, { timeout: 3000 }).toBeCloseTo(grown.end, 5)
 
   // 拖左端到右边很远：不短于 1 秒
@@ -276,6 +282,7 @@ test('缩放片段：选中 / 拖动 / 拉长不越界 / 方向键 / Delete，�
   const s0 = auto2.start
   await page.keyboard.press('ArrowRight')
   await expect.poll(() => store(page, (s) => s.project.zooms.find((z) => z.id === 'auto-2')!.start)).toBeCloseTo(s0 + 0.1, 5)
+  await flush(page)
   await expect.poll(() => zoomOf(dir, 'auto-2')?.start, { timeout: 3000 }).toBeCloseTo(s0 + 0.1, 5)
   await page.keyboard.press('Shift+ArrowLeft') // 1 秒，被 auto-1 挡住
   const after = await store(page, (s) => ({ a1: s.project.zooms.find((z) => z.id === 'auto-1')!, a2: s.project.zooms.find((z) => z.id === 'auto-2')! }))
@@ -284,6 +291,7 @@ test('缩放片段：选中 / 拖动 / 拉长不越界 / 方向键 / Delete，�
   // Delete 删除选中片段
   await page.keyboard.press('Delete')
   expect(await store(page, (s) => s.project.zooms.some((z) => z.id === 'auto-2'))).toBe(false)
+  await flush(page)
   await expect.poll(() => zoomOf(dir, 'auto-2'), { timeout: 3000 }).toBeUndefined()
 })
 
@@ -292,6 +300,7 @@ test('裁剪：拖手柄改 trim、最短 1 秒、播放头被限制在有效区
   const dir = newSession()
   const win = await openEditor(dir, 1280, 713)
   const page = win.page
+  await flush(page)
 
   // 起点手柄向右拖：trim.start 变大，播放头被推到 trim.start
   const hs = await box(page.getByTestId('trim-handle-start'))
@@ -302,6 +311,7 @@ test('裁剪：拖手柄改 trim、最短 1 秒、播放头被限制在有效区
   })
   const t1 = await store(page, (s) => s.project.trim)
   expect(t1.start).toBeGreaterThan(0.6)
+  await flush(page)
   await expect.poll(() => projectJson(dir).trim.start, { timeout: 3000 }).toBeCloseTo(t1.start, 5)
   await expect.poll(() => store(page, (s) => s.currentTime)).toBeGreaterThanOrEqual(t1.start - 1e-3)
 
@@ -316,6 +326,7 @@ test('裁剪：拖手柄改 trim、最短 1 秒、播放头被限制在有效区
   const t2 = await store(page, (s) => s.project.trim)
   expect(t2.end - t2.start).toBeGreaterThanOrEqual(1 - 1e-6)
   expect(t2.end - t2.start).toBeLessThan(1.15)
+  await flush(page)
   await expect.poll(() => projectJson(dir).trim.end, { timeout: 3000 }).toBeCloseTo(t2.end, 5)
   await page.screenshot({ path: join(RESULTS, 'trim-min.png') })
 
