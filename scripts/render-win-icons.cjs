@@ -1,6 +1,7 @@
 // 用 Electron 离屏渲染 SVG，生成 Windows 用的图标：
 //   resources/icon-src/icon-small.svg -> resources/tray/trayWin.png (16) / trayWin@2x.png (32)  彩色托盘图标
-//   resources/icon-src/icon-1024.svg  -> build/icon.ico（16/32/48/64/128/256，PNG 内嵌）
+//   resources/icon-src/icon-1024.svg  -> build/icon.ico（16/32/48/64/128/256）
+//   之后再跑 python3 -I scripts/win-ico-compat.py，把 ≤128 的尺寸转成 BMP（Windows 兼容性更好）
 // 用法：node_modules/.bin/electron scripts/render-win-icons.cjs
 const { app, BrowserWindow } = require('electron')
 const { readFileSync, writeFileSync, mkdirSync } = require('node:fs')
