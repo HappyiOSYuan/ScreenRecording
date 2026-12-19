@@ -1,5 +1,7 @@
 # ScreenRecording
 
+<p align="center"><img src="docs/assets/logo.gif" width="720" alt="ScreenRecording"></p>
+
 macOS 录屏工具。录屏结束后自动在你的操作位置加上缩放，重画平滑的光标，加上背景、留白、圆角和阴影，然后一键导出 MP4。
 
 ## 功能（1.0）
