@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { synthRestless, synthTelemetry } from './__fixtures__/synthetic'
-import { DEFAULT_AUTO_ZOOM, generateAutoZooms, mergeWithManual } from './autoZoom'
+import { DEFAULT_AUTO_ZOOM, generateAutoZooms } from './autoZoom'
 import { fixtureCursorText, fixtureMeta, real1142, real1341 } from './__fixtures__/load'
 import { parseCursorJsonl } from './telemetry'
 import { buildCameraTrack, sampleCamera } from './cameraTrack'
@@ -281,27 +281,5 @@ describe('性质测试：随机遥测', () => {
         if (i > 0) expect(zooms[i - 1].end).toBeLessThanOrEqual(zooms[i].start + 1e-9)
       }
     }
-  })
-})
-
-describe('mergeWithManual', () => {
-  const z = (id: string, start: number, end: number, origin: 'auto' | 'manual'): ZoomRegion => ({
-    id,
-    start,
-    end,
-    scale: 2,
-    focus: 'follow',
-    origin
-  })
-  it('保留所有 manual，丢弃与 manual 重叠的 auto，按 start 排序', () => {
-    const existing = [z('m1', 5, 8, 'manual'), z('old-auto', 20, 22, 'auto')]
-    const generated = [
-      z('auto-1', 1, 3, 'auto'),
-      z('auto-2', 7, 9, 'auto'), // 与 m1 重叠
-      z('auto-3', 8, 10, 'auto'), // 只在边界相接，不算重叠
-      z('auto-4', 12, 14, 'auto')
-    ]
-    const r = mergeWithManual(existing, generated)
-    expect(r.map((x) => x.id)).toEqual(['auto-1', 'm1', 'auto-3', 'auto-4'])
   })
 })

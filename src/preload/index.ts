@@ -12,7 +12,6 @@ import {
   type LoadedProject,
   type PermissionKind,
   type PermissionStatus,
-  type RecorderEvent,
   type RecorderStateInfo,
   type SourceList
 } from '@shared/ipc'
@@ -96,7 +95,6 @@ const api = {
     openSaved: (): Promise<void> => ipcRenderer.invoke(IPC.recorderOpenSaved),
     getState: (): Promise<RecorderStateInfo> => ipcRenderer.invoke(IPC.recorderGetState),
     onState: (cb: (info: RecorderStateInfo) => void): (() => void) => subscribe(IPC.recorderState, cb),
-    onEvent: (cb: (ev: RecorderEvent) => void): (() => void) => subscribe(IPC.recorderEvent, cb),
     onTriggerStart: (cb: () => void): (() => void) => subscribe<undefined>(IPC.hudTriggerStart, () => cb())
   },
   hud: {

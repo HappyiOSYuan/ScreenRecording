@@ -5,6 +5,3 @@ export const isMac: boolean = window.api.platform === 'darwin'
 export function isCommandOnly(e: KeyboardEvent): boolean {
   return isMac ? e.metaKey && !e.ctrlKey && !e.altKey : e.ctrlKey && !e.metaKey && !e.altKey
 }
-
-/** 全局快捷键「显示/隐藏控制条」的界面写法：mac ⌘⇧2，Windows Ctrl+Shift+2。 */
-export const hudShortcutLabel: string = isMac ? '⌘⇧2' : 'Ctrl+Shift+2'

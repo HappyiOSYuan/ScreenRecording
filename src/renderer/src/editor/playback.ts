@@ -30,7 +30,6 @@ export interface Playback {
   /** 以当前时间重新合成一帧（样式或时间线变化后用） */
   refresh(): void
   stats(): PlaybackStats
-  resetStats(): void
   dispose(): void
 }
 
@@ -151,10 +150,6 @@ export function createPlayback(deps: PlaybackDeps): Playback {
       if (!playing) drawNow()
     },
     stats: () => ({ frames, playingMs, fps: playingMs > 0 ? (frames * 1000) / playingMs : 0 }),
-    resetStats: () => {
-      frames = 0
-      playingMs = 0
-    },
     dispose: () => {
       disposed = true
       cancelAnimationFrame(raf)

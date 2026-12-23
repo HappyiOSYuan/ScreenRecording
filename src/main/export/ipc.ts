@@ -23,7 +23,7 @@ const opened = new Map<string, number>()
 export const isWritingExport = (): boolean => files.size > 0
 
 export interface ExportReportTarget {
-  exportFinished(r: { path: string; ok: boolean; cancelled: boolean; foreground: boolean; focusEditor: () => void }): void
+  exportFinished(r: { path: string; ok: boolean; foreground: boolean; focusEditor: () => void }): void
 }
 
 /**
@@ -111,7 +111,6 @@ export function registerExportIpc(report: () => ExportReportTarget | null): void
     report()?.exportFinished({
       path,
       ok: ok === true,
-      cancelled: false,
       foreground: !!win && win.isVisible() && !win.isMinimized() && win.isFocused(),
       focusEditor: () => {
         if (!win || win.isDestroyed()) return

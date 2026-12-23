@@ -4,8 +4,8 @@ import { computed, ref } from 'vue'
 
 const model = defineModel<number>({ required: true })
 const props = withDefaults(
-  defineProps<{ min: number; max: number; step?: number; disabled?: boolean; label?: string }>(),
-  { step: 1, disabled: false, label: undefined }
+  defineProps<{ min: number; max: number; step?: number; label?: string }>(),
+  { step: 1, label: undefined }
 )
 
 const track = ref<HTMLElement | null>(null)
@@ -26,7 +26,6 @@ function setFromX(clientX: number): void {
 }
 
 function onDown(e: PointerEvent): void {
-  if (props.disabled) return
   dragging.value = true
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   setFromX(e.clientX)
@@ -38,7 +37,6 @@ function onUp(): void {
   dragging.value = false
 }
 function onKey(e: KeyboardEvent): void {
-  if (props.disabled) return
   const map: Record<string, number | undefined> = {
     ArrowRight: model.value + props.step,
     ArrowUp: model.value + props.step,
@@ -57,7 +55,7 @@ function onKey(e: KeyboardEvent): void {
 <template>
   <div
     class="ui-slider"
-    :class="{ dragging, disabled }"
+    :class="{ dragging }"
     @pointerdown="onDown"
     @pointermove="onMove"
     @pointerup="onUp"
@@ -68,12 +66,11 @@ function onKey(e: KeyboardEvent): void {
       <div
         class="knob"
         role="slider"
-        :tabindex="disabled ? -1 : 0"
+        tabindex="0"
         :aria-label="label"
         :aria-valuemin="min"
         :aria-valuemax="max"
         :aria-valuenow="model"
-        :aria-disabled="disabled"
         :style="{ left: `${ratio * 100}%` }"
         @keydown="onKey"
       />
@@ -88,9 +85,6 @@ function onKey(e: KeyboardEvent): void {
   align-items: center;
   cursor: default;
   touch-action: none;
-}
-.ui-slider.disabled {
-  opacity: 0.5;
 }
 .track {
   position: relative;
@@ -119,7 +113,7 @@ function onKey(e: KeyboardEvent): void {
     height 150ms ease-out,
     box-shadow 150ms ease-out;
 }
-.ui-slider:hover:not(.disabled) .knob,
+.ui-slider:hover .knob,
 .dragging .knob {
   width: 16px;
   height: 16px;

@@ -94,7 +94,6 @@ export function registerRecorderIpc(service: RecorderService, ui: RecorderUi, th
   const stop = (): Promise<SessionResult> => service.stop()
 
   service.on('state', (info: RecorderStateInfo) => ui.broadcast(IPC.recorderState, info))
-  service.on('event', (ev: unknown) => ui.broadcast(IPC.recorderEvent, ev))
   service.on('finished', (result: SessionResult) => {
     ui.hideHud()
     ui.openEditor(result.sessionDir, true).catch((err: unknown) => log.error(`打开编辑器失败：${String(err)}`))

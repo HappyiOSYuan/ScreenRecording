@@ -12,9 +12,9 @@ export function mergeNotifyPrefs(base: NotifyPrefs, raw: unknown): NotifyPrefs {
   return next
 }
 
-/** 导出结束：用户取消的不弹；发起导出的编辑器窗口在前台时不弹。 */
-export function shouldNotifyExport(s: { prefs: NotifyPrefs; cancelled: boolean; foreground: boolean }): boolean {
-  return s.prefs.exportDone && !s.cancelled && !s.foreground
+/** 导出结束：发起导出的编辑器窗口在前台时不弹（用户取消的导出不会上报到这里）。 */
+export function shouldNotifyExport(s: { prefs: NotifyPrefs; foreground: boolean }): boolean {
+  return s.prefs.exportDone && !s.foreground
 }
 
 /** 新版本：同一版本只弹一次（notified 存在磁盘上，重启后也算）。 */

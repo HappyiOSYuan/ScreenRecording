@@ -1,7 +1,6 @@
 // 设置窗口与更新小窗：各只有一个，再次打开时聚焦已有的。页面加载好再显示。
 import { join } from 'node:path'
 import { BrowserWindow, ipcMain, nativeTheme, screen, shell } from 'electron'
-import { APP_NAME } from '@shared/app'
 import type { AppWindowView, UpdateBusy } from '@shared/appWindows'
 import { onLangChange, t } from '@shared/i18n/core'
 import { IPC } from '@shared/ipc'

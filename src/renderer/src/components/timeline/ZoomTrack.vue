@@ -33,7 +33,6 @@ const emit = defineEmits<{
   scrub: [e: PointerEvent]
 }>()
 
-const plane = ref<HTMLElement | null>(null)
 const hoverId = ref<string | null>(null)
 const draft = ref<{ id: string; start: number; end: number; mode: 'move' | 'start' | 'end' } | null>(null)
 let cleanup: (() => void) | null = null
@@ -131,7 +130,7 @@ const badgeStyle = computed(() => {
   <div class="tl-track-row zoom-track" data-testid="zoom-track">
     <div class="tl-track-label"><UiIcon name="zoom-in" :size="13" /><span>{{ t('缩放') }}</span></div>
     <div class="lane" @pointerdown.self="onLaneDown">
-      <div ref="plane" class="plane" @pointerdown.self="onLaneDown">
+      <div class="plane" @pointerdown.self="onLaneDown">
         <ZoomBlock
           v-for="z in shown"
           :key="z.id"

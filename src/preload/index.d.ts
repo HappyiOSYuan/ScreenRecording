@@ -10,7 +10,6 @@ import type {
   LoadedProject,
   PermissionKind,
   PermissionStatus,
-  RecorderEvent,
   RecorderStateInfo,
   SourceList
 } from '../shared/ipc'
@@ -95,7 +94,6 @@ export interface RecorderApi {
   openSaved(): Promise<void>
   getState(): Promise<RecorderStateInfo>
   onState(cb: (info: RecorderStateInfo) => void): () => void
-  onEvent(cb: (ev: RecorderEvent) => void): () => void
   /** 菜单栏「开始录制」：让 HUD 按当前选择开始 */
   onTriggerStart(cb: () => void): () => void
 }

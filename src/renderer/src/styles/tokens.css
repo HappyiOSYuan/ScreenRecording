@@ -43,7 +43,6 @@
   --segmented-track: #f1f5f9;
   --segmented-active: #ffffff;
   --overlay-border: rgba(15, 23, 42, 0.1);
-  --capsule-border: rgba(15, 23, 42, 0.14);
 
   --radius-sm: 6px;
   --radius-md: 8px;
@@ -94,6 +93,5 @@
     --segmented-track: #232b3a;
     --segmented-active: #333e52;
     --overlay-border: rgba(248, 250, 252, 0.1);
-    --capsule-border: rgba(248, 250, 252, 0.16);
   }
 }

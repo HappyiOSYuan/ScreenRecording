@@ -11,7 +11,6 @@ const ROOT = join(__dirname, '../..')
 const FAKE = join(__dirname, '../fixtures/fake-recorder.mjs')
 const OUT = join(ROOT, 'test-results/t5b')
 const SCHEMES = ['light', 'dark'] as const
-type Scheme = (typeof SCHEMES)[number]
 
 let tmp: string
 let app: ElectronApplication | null = null
@@ -33,8 +32,7 @@ async function launch(mode: string): Promise<void> {
       ...isolatedLogEnv(),
       SCREENRECORDING_RECORDINGS_ROOT: join(tmp, 'rec'),
       SCREENRECORDING_RECORDER_BIN: FAKE,
-      FAKE_RECORDER_MODE: mode,
-      SCREENRECORDING_HUD_KEEP_OPEN: '1' // 失焦不隐藏，截图时窗口不会消失
+      FAKE_RECORDER_MODE: mode
     }
   })
   // 等主进程启动完（控制条出现）再往下：测试会替换主进程的 IPC 处理器，抢在主进程注册之前替换会让主进程注册时抛错、整个启动中断（没有任何窗口）

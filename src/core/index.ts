@@ -1,4 +1,3 @@
-export { formatDuration } from './time'
 export * from './types'
 export * from './telemetry'
 export * from './autoZoom'

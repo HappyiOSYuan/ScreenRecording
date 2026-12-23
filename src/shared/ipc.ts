@@ -39,7 +39,6 @@ export const IPC = {
   recorderStop: 'recorder:stop',
   recorderGetState: 'recorder:get-state',
   recorderState: 'recorder:state',
-  recorderEvent: 'recorder:event',
   hudTriggerStart: 'hud:trigger-start',
   hudLayout: 'hud:layout',
   hudHide: 'hud:hide',

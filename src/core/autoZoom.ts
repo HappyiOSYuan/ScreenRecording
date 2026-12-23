@@ -329,12 +329,3 @@ export function generateAutoZooms(
     origin: 'auto'
   }))
 }
-
-/** 重新生成后与现有片段合并：保留所有 manual；与 manual 时间重叠的 auto 丢弃；按 start 排序。 */
-export function mergeWithManual(existing: ZoomRegion[], generated: ZoomRegion[]): ZoomRegion[] {
-  const manual = existing.filter((z) => z.origin === 'manual')
-  const autos = generated.filter(
-    (g) => g.origin !== 'manual' && !manual.some((m) => g.start < m.end && g.end > m.start)
-  )
-  return [...manual, ...autos].sort((a, b) => a.start - b.start)
-}

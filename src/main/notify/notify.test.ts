@@ -12,11 +12,10 @@ import { mergeNotifyPrefs, shouldNotifyExport, shouldNotifyVersion } from './not
 const prefs = DEFAULT_NOTIFY_PREFS
 
 describe('什么时候弹', () => {
-  it('导出：前台、取消、关掉开关都不弹', () => {
-    expect(shouldNotifyExport({ prefs, cancelled: false, foreground: false })).toBe(true)
-    expect(shouldNotifyExport({ prefs, cancelled: false, foreground: true })).toBe(false)
-    expect(shouldNotifyExport({ prefs, cancelled: true, foreground: false })).toBe(false)
-    expect(shouldNotifyExport({ prefs: { ...prefs, exportDone: false }, cancelled: false, foreground: false })).toBe(false)
+  it('导出：前台、关掉开关都不弹', () => {
+    expect(shouldNotifyExport({ prefs, foreground: false })).toBe(true)
+    expect(shouldNotifyExport({ prefs, foreground: true })).toBe(false)
+    expect(shouldNotifyExport({ prefs: { ...prefs, exportDone: false }, foreground: false })).toBe(false)
   })
   it('新版本：同一版本一次', () => {
     expect(shouldNotifyVersion({ prefs, version: '9.9.9', notified: '' })).toBe(true)
@@ -67,7 +66,7 @@ describe('Notifier', () => {
     expect(JSON.parse(readFileSync(join(dir, 'notify-prefs.json'), 'utf8'))).toMatchObject({ recordingInterrupted: false })
     expect(new Notifier(host()).snapshot().prefs.recordingInterrupted).toBe(false)
     setLang('en')
-    n.exportFinished({ path: '/a/b.mp4', ok: false, cancelled: false, foreground: false, focusEditor: () => undefined })
+    n.exportFinished({ path: '/a/b.mp4', ok: false, foreground: false, focusEditor: () => undefined })
     expect(shown[0].note).toMatchObject({ title: 'Export failed', body: 'b.mp4' })
   })
 
@@ -75,8 +74,8 @@ describe('Notifier', () => {
     const h = host()
     const n = new Notifier(h)
     const focusEditor = vi.fn()
-    n.exportFinished({ path: '/a/b.mp4', ok: true, cancelled: false, foreground: false, focusEditor })
-    n.exportFinished({ path: '/a/c.mp4', ok: false, cancelled: false, foreground: false, focusEditor })
+    n.exportFinished({ path: '/a/b.mp4', ok: true, foreground: false, focusEditor })
+    n.exportFinished({ path: '/a/c.mp4', ok: false, foreground: false, focusEditor })
     shown[0].click()
     shown[1].click()
     expect(h.reveal).toHaveBeenCalledWith('/a/b.mp4')

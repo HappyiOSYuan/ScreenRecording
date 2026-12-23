@@ -4,8 +4,6 @@ import { computed } from 'vue'
 import {
   AppWindow,
   Check,
-  ChevronDown,
-  ChevronRight,
   CircleAlert,
   Download,
   ExternalLink,
@@ -22,7 +20,6 @@ import {
   Scissors,
   Square,
   Trash2,
-  Video,
   X,
   ZoomIn
 } from 'lucide-vue-next'
@@ -30,8 +27,6 @@ import {
 const ICONS = {
   'app-window': AppWindow,
   check: Check,
-  'chevron-down': ChevronDown,
-  'chevron-right': ChevronRight,
   'circle-alert': CircleAlert,
   download: Download,
   'external-link': ExternalLink,
@@ -48,7 +43,6 @@ const ICONS = {
   scissors: Scissors,
   square: Square,
   'trash-2': Trash2,
-  video: Video,
   x: X,
   'zoom-in': ZoomIn
 } as const

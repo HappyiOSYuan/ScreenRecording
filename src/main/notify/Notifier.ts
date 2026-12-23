@@ -80,8 +80,8 @@ export class Notifier {
     })
   }
 
-  exportFinished(r: { path: string; ok: boolean; cancelled: boolean; foreground: boolean; focusEditor: () => void }): void {
-    if (!shouldNotifyExport({ prefs: this.prefs, cancelled: r.cancelled, foreground: r.foreground })) return
+  exportFinished(r: { path: string; ok: boolean; foreground: boolean; focusEditor: () => void }): void {
+    if (!shouldNotifyExport({ prefs: this.prefs, foreground: r.foreground })) return
     const body = basename(r.path)
     if (r.ok) this.show({ kind: 'export-done', title: t('导出完成'), body }, () => this.host.reveal(r.path))
     else this.show({ kind: 'export-failed', title: t('导出失败'), body }, r.focusEditor)
