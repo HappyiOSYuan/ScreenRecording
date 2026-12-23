@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 编辑器骨架：顶栏 + 预览舞台 + 底部双卡（左：时间轴，右：参数）。
 // 窗口宽 < 1260 或高 < 780 时进入紧凑布局（handoff §6），三个插槽都会收到 compact。
+import { t } from '../../i18n'
 import { onBeforeUnmount, ref } from 'vue'
 import UiButton from '../ui/UiButton.vue'
 import UiIcon from '../ui/UiIcon.vue'
@@ -38,7 +39,7 @@ onBeforeUnmount(() => query.removeEventListener('change', onChange))
         @click="emit('export')"
       >
         <UiIcon name="download" :size="14" />
-        <span>导出</span>
+        <span>{{ t('导出') }}</span>
       </UiButton>
     </header>
 

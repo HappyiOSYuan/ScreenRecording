@@ -507,6 +507,17 @@ test('吸附：横排松手时水平离中心 ≤ 80 且底边离 workArea 底 �
   const hud = await viewPage('hud')
   await expect(hud.locator('#record-btn')).toBeEnabled({ timeout: 20000 })
   await hud.waitForTimeout(400)
+  // 工作区固定下来：并行用例的应用进出程序坞会让图标缩放，workArea 高度中途差 1px（默认位置跟着差 1px）
+  await (app as ElectronApplication).evaluate(({ screen, app: a }) => {
+    const real = screen.getPrimaryDisplay()
+    const d = { ...real, id: real.id, workArea: { ...real.workArea, height: real.workArea.height - 16 } } as Electron.Display
+    const s = screen as unknown as Record<string, unknown>
+    s.getDisplayNearestPoint = () => d
+    s.getDisplayMatching = () => d
+    s.getAllDisplays = () => [d]
+    a.emit('activate') // 按固定的工作区重新摆放
+  })
+  await hud.waitForTimeout(200)
   const home = await hudBounds()
   // 偏右 60、上移 20（底边离 workArea 底 44）：吸附
   await hudDrag(hud, 'start')
@@ -721,7 +732,7 @@ for (const after of ['granted', 'denied'] as const) {
   })
 }
 
-test('控制条显示后别的窗口获得焦点：控制条仍可见', async () => {
+test('控制条显示后别的窗口获得焦点：控制条仍可见', { tag: '@focus' }, async () => {
   test.setTimeout(40000)
   await launch({
     SCREENRECORDING_RECORDER_BIN: FAKE,
@@ -759,7 +770,7 @@ test('屏幕录制权限未开：打开权限窗口，不开始录制', async ()
   expect(await sessionDirs()).toHaveLength(0)
 })
 
-test('真实录制：录主显示器约 3 秒，HUD 不在画面里', async () => {
+test('真实录制：录主显示器约 3 秒，HUD 不在画面里', { tag: '@focus' }, async () => {
   test.setTimeout(90000)
   test.skip(process.platform === 'win32', '依赖 mac 的 sck-recorder 与屏幕录制权限；Windows 真实录制由 W1/W3 在真机验证')
   test.skip(!existsSync(REAL), '没有 resources/bin/sck-recorder（先 npm run build:recorder）')
@@ -862,7 +873,7 @@ test('真实录制：录主显示器约 3 秒，HUD 不在画面里', async () =
   expect(magentaRatio(frame(join(control, 'screen.mp4'), crop, 1))).toBeGreaterThan(0.1)
 })
 
-test('真实录制：App 在前台开始录制后切到 TextEdit 打字，插入点采样齐全', async () => {
+test('真实录制：App 在前台开始录制后切到 TextEdit 打字，插入点采样齐全', { tag: '@focus' }, async () => {
   test.setTimeout(120000)
   test.skip(process.platform !== 'darwin', '依赖 mac 的 TextEdit、osascript 与 sck-recorder')
   test.skip(!existsSync(REAL), '没有 resources/bin/sck-recorder（先 npm run build:recorder）')

@@ -1,3 +1,4 @@
+import type { LangSetting, LangState } from '@shared/i18n/core'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import {
   IPC,
@@ -15,6 +16,9 @@ import {
   type RecorderStateInfo,
   type SourceList
 } from '@shared/ipc'
+import type { AppWindowView, UpdateBusy } from '@shared/appWindows'
+import type { NotifyPrefs, NotifySnapshot } from '@shared/notify'
+import type { UpdateInstallResult, UpdatePrefs, UpdateSnapshot } from '@shared/update'
 
 /** 订阅主进程推送，返回取消订阅函数。 */
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -29,6 +33,12 @@ const api = {
   /** 当前系统：darwin | win32 | linux（渲染进程不直接访问 process） */
   platform: process.platform,
   getAppInfo: (): Promise<AppInfo> => ipcRenderer.invoke(IPC.getAppInfo),
+  lang: {
+    /** 同步取到，页面第一帧就是正确的语言 */
+    initial: ipcRenderer.sendSync(IPC.langGet) as LangState,
+    set: (setting: LangSetting): Promise<LangState> => ipcRenderer.invoke(IPC.langSet, setting),
+    onState: (cb: (s: LangState) => void): (() => void) => subscribe(IPC.langState, cb)
+  },
   export: {
     chooseOutput: (defaultName: string): Promise<string | null> =>
       ipcRenderer.invoke(IPC.exportChooseOutput, defaultName),
@@ -37,7 +47,38 @@ const api = {
       ipcRenderer.invoke(IPC.exportWrite, id, position, bytes),
     close: (id: number): Promise<void> => ipcRenderer.invoke(IPC.exportClose, id),
     abort: (id: number): Promise<void> => ipcRenderer.invoke(IPC.exportAbort, id),
-    reveal: (path: string): Promise<void> => ipcRenderer.invoke(IPC.exportReveal, path)
+    reveal: (path: string): Promise<void> => ipcRenderer.invoke(IPC.exportReveal, path),
+    report: (path: string, ok: boolean): Promise<void> => ipcRenderer.invoke(IPC.exportReport, path, ok)
+  },
+  update: {
+    getState: (): Promise<UpdateSnapshot> => ipcRenderer.invoke(IPC.updateGetState),
+    check: (): Promise<void> => ipcRenderer.invoke(IPC.updateCheck),
+    download: (): Promise<void> => ipcRenderer.invoke(IPC.updateDownload),
+    cancel: (): Promise<void> => ipcRenderer.invoke(IPC.updateCancel),
+    install: (): Promise<UpdateInstallResult> => ipcRenderer.invoke(IPC.updateInstall),
+    skip: (version: string): Promise<void> => ipcRenderer.invoke(IPC.updateSkip, version),
+    openRelease: (): Promise<void> => ipcRenderer.invoke(IPC.updateOpenRelease),
+    setPrefs: (patch: Partial<UpdatePrefs>): Promise<UpdatePrefs> => ipcRenderer.invoke(IPC.updateSetPrefs, patch),
+    onState: (cb: (s: UpdateSnapshot) => void): (() => void) => subscribe(IPC.updateState, cb),
+    getBusy: (): Promise<UpdateBusy> => ipcRenderer.invoke(IPC.updateGetBusy),
+    onBusy: (cb: (b: UpdateBusy) => void): (() => void) => subscribe(IPC.updateBusy, cb)
+  },
+  notify: {
+    getState: (): Promise<NotifySnapshot> => ipcRenderer.invoke(IPC.notifyGetState),
+    setPrefs: (patch: Partial<NotifyPrefs>): Promise<NotifyPrefs> => ipcRenderer.invoke(IPC.notifySetPrefs, patch),
+    openSettings: (): Promise<void> => ipcRenderer.invoke(IPC.notifyOpenSettings),
+    onState: (cb: (s: NotifySnapshot) => void): (() => void) => subscribe(IPC.notifyState, cb)
+  },
+  /** 设置窗口与更新小窗 */
+  appWindows: {
+    open: (view: AppWindowView): Promise<void> => ipcRenderer.invoke(IPC.windowOpen, view),
+    close: (): Promise<void> => ipcRenderer.invoke(IPC.windowClose),
+    /** 页面内容准备好了，可以显示 */
+    ready: (): Promise<void> => ipcRenderer.invoke(IPC.windowReady),
+    /** 更新小窗按内容调整高度 */
+    setHeight: (height: number): Promise<void> => ipcRenderer.invoke(IPC.windowHeight, height),
+    /** 只打开 https 地址 */
+    openExternal: (url: string): Promise<void> => ipcRenderer.invoke(IPC.windowOpenExternal, url)
   },
   recorder: {
     listSources: (): Promise<SourceList> => ipcRenderer.invoke(IPC.recorderSources),

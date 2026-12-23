@@ -2,6 +2,7 @@
 // 预览舞台：隐藏的 <video> 提供源画面，合成器把「背景 + 画框 + 镜头 + 光标」画到 canvas 上。
 // 取值用的是与导出完全相同的函数（sampleCamera / sampleCursor / activeRipples）和参数。
 // 画布尺寸 = 舞台可用区域按源宽高比取最大（宽 ≤ 780，紧凑布局 ≤ 590）× devicePixelRatio。
+import { t } from '../../i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { activeRipples, sampleCamera, sampleCursor } from '@core/index'
 import { createCompositor, type Compositor } from '../../compositor'
@@ -78,7 +79,7 @@ function whenVideoReady(video: HTMLVideoElement): Promise<void> {
     }
     const bad = (): void => {
       cleanup()
-      reject(new Error('视频文件无法播放'))
+      reject(new Error(t('视频文件无法播放')))
     }
     const cleanup = (): void => {
       video.removeEventListener('loadeddata', ok)
@@ -185,8 +186,8 @@ watch([() => store.cameraTrack, () => store.cursorTrack], () => playback?.refres
       />
       <div v-if="!ready" class="skeleton" role="status">
         <div class="ring"><UiIcon name="loader-circle" :size="20" spin class="spinner" /></div>
-        <div class="head">正在加载录制</div>
-        <div class="sub">正在读取视频帧与生成自动缩放</div>
+        <div class="head">{{ t('正在加载录制') }}</div>
+        <div class="sub">{{ t('正在读取视频帧与生成自动缩放') }}</div>
       </div>
     </div>
   </div>

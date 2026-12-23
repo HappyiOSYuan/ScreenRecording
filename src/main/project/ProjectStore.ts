@@ -1,5 +1,6 @@
 // 工程文件读写：只允许操作录制根目录下、或通过 allow() 加入允许列表的目录。
 // 路径一律 realpath 后比较，防止用 .. 或符号链接逃出去。原始录制文件只读，编辑状态只写 project.json。
+import { t } from '@shared/i18n/core'
 import { readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { parseProject, serializeProject } from '@core/project'
@@ -29,18 +30,18 @@ export class ProjectStore {
   /** 把一个目录加入允许列表（用户通过「打开」选择的录制文件夹）。目录必须存在。 */
   async allow(dir: string): Promise<void> {
     const real = await toReal(dir)
-    if (!real) throw new Error(`目录不存在：${dir}`)
+    if (!real) throw new Error(t('目录不存在：{dir}', { dir }))
     this.extra.add(real)
   }
 
   private async resolve(dir: string): Promise<string> {
-    if (typeof dir !== 'string' || dir === '') throw new Error('录制目录无效')
+    if (typeof dir !== 'string' || dir === '') throw new Error(t('录制目录无效'))
     const real = await toReal(dir)
-    if (!real) throw new Error(`录制目录不存在：${dir}`)
+    if (!real) throw new Error(t('录制目录不存在：{dir}', { dir }))
     const rootReal = await toReal(this.recordingsRoot)
     const roots = rootReal ? [rootReal, ...this.extra] : [...this.extra]
     const ok = roots.some((r) => real === r || real.startsWith(r.endsWith(sep) ? r : r + sep))
-    if (!ok) throw new Error(`不允许访问该目录：${dir}`)
+    if (!ok) throw new Error(t('不允许访问该目录：{dir}', { dir }))
     return real
   }
 

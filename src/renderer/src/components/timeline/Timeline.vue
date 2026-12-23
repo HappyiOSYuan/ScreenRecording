@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 时间轴（handoff §3.4–3.7、§4）：播放条 + 图例 + 缩放控件、刻度尺、视频裁剪轨、缩放片段轨、播放头、横向滚动条。
 // 所有对工程的修改都走 stores/editor 的 action；拖动过程只改本地状态，松手才写入。
+import { t } from '../../i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { MIN_ZOOM_SECONDS, useEditorStore } from '../../stores/editor'
 import PlaybackBar from '../editor/PlaybackBar.vue'
@@ -280,15 +281,15 @@ function onKeydown(e: KeyboardEvent): void {
       <PlaybackBar :compact="compact" />
       <div class="tl-tools-right">
         <div class="tl-legend" aria-hidden="true">
-          <span class="tl-legend-item"><span class="legend-chip auto" /><span>{{ compact ? '自动' : '自动生成' }}</span></span>
-          <span class="tl-legend-item"><span class="legend-chip manual" /><span>{{ compact ? '手动' : '手动修改' }}</span></span>
+          <span class="tl-legend-item"><span class="legend-chip auto" /><span>{{ compact ? t('自动') : t('自动生成') }}</span></span>
+          <span class="tl-legend-item"><span class="legend-chip manual" /><span>{{ compact ? t('手动') : t('手动修改') }}</span></span>
         </div>
-        <div class="tl-zoom-ctrl" role="group" aria-label="时间轴缩放">
+        <div class="tl-zoom-ctrl" role="group" :aria-label="t('时间轴缩放')">
           <button
             type="button"
             class="tl-zoom-btn"
             data-testid="tl-zoom-out"
-            aria-label="缩小时间轴"
+            :aria-label="t('缩小时间轴')"
             :disabled="level <= 1"
             @click="zoomBy(-1)"
           >
@@ -299,7 +300,7 @@ function onKeydown(e: KeyboardEvent): void {
             type="button"
             class="tl-zoom-btn"
             data-testid="tl-zoom-in"
-            aria-label="放大时间轴"
+            :aria-label="t('放大时间轴')"
             :disabled="level >= 8"
             @click="zoomBy(1)"
           >

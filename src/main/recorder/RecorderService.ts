@@ -130,6 +130,7 @@ interface Session {
  *  - 'state'    (info: RecorderStateInfo)  状态变化（含开始时刻）
  *  - 'event'    (ev: RecorderEvent)        录制程序的原始事件（started / warning / level / error / stopped）
  *  - 'finished' (result: SessionResult)    一次录制正常结束（手动停止或自行结束，如窗口被关闭）
+ *  - 'interrupted' (saved: boolean)        已经开始的录制意外中断（应用退出导致的不算）；saved=已录内容是否保留
  */
 export class RecorderService extends EventEmitter {
   private readonly opts: Required<Omit<RecorderServiceOptions, 'log' | 'env' | 'fallbackDisplays'>> & {
@@ -178,6 +179,7 @@ export class RecorderService extends EventEmitter {
   /** 运行录制程序的一次性命令，返回 stdout 里最后一行 JSON。 */
   private runOnce(args: string[], timeoutMs?: number): Promise<Record<string, unknown>> {
     return new Promise((resolve, reject) => {
+      // i18n-ignore: 内部错误，界面上由 HudView 按种类显示，原文只进日志
       if (this.closing) return reject(new Error('录制服务正在退出'))
       const child = spawnRecorder(this.opts.binaryPath, args, {
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -216,16 +218,20 @@ export class RecorderService extends EventEmitter {
       })
       child.on('close', (code) => {
         if (timer) clearTimeout(timer)
+        // i18n-ignore: 内部错误，界面上由 HudView 按种类显示，原文只进日志
         if (timedOut) return reject(new Error(`录制程序 ${args[0]} 超过 ${String(timeoutMs)} 毫秒没有返回`))
         const lines = out.split('\n').filter((l) => l.trim() !== '')
         const last = lines[lines.length - 1]
         if (err.trim()) this.opts.log.warn(`recorder ${args[0]}: ${err.trim()}`)
+        // i18n-ignore: 内部错误，界面上由 HudView 按种类显示，原文只进日志
         if (!last) return reject(new Error(`录制程序 ${args[0]} 没有输出（退出码 ${String(code)}）`))
         try {
           const parsed = JSON.parse(last) as Record<string, unknown>
+          // i18n-ignore: 内部错误，界面上由 HudView 按种类显示，原文只进日志
           if (parsed['event'] === 'error') return reject(new Error(String(parsed['message'] ?? '未知错误')))
           resolve(parsed)
         } catch {
+          // i18n-ignore: 内部错误，界面上由 HudView 按种类显示，原文只进日志
           reject(new Error(`录制程序 ${args[0]} 输出无法解析`))
         }
       })
@@ -306,6 +312,7 @@ export class RecorderService extends EventEmitter {
 
   /** 从 error 回到 idle（HUD 关掉错误提示时调用）。 */
   reset(): void {
+    // i18n-ignore: 内部错误，界面上由 HudView 按种类显示，原文只进日志
     if (this.info.state !== 'error') throw new Error(`状态 ${this.info.state} 不能 reset`)
     this.setState('idle', { sessionDir: null, startedAt: null, error: null })
   }
@@ -314,10 +321,12 @@ export class RecorderService extends EventEmitter {
 
   /** 开始录制；收到 started 后 resolve。只能在 idle 状态调用。 */
   async start(options: BeginOptions): Promise<void> {
+    // i18n-ignore: 内部错误，界面上由 HudView 按种类显示，原文只进日志
     if (this.info.state !== 'idle') throw new Error(`当前状态 ${this.info.state}，不能开始录制`)
     const { target, mic, systemAudio } = options
     const hasDisplay = typeof target.display === 'number'
     const hasWindow = typeof target.window === 'number'
+    // i18n-ignore: 内部错误，界面上由 HudView 按种类显示，原文只进日志
     if (hasDisplay === hasWindow) throw new Error('录制对象必须二选一：显示器或窗口')
 
     this.setState('starting', { sessionDir: null, startedAt: null, error: null })
@@ -326,6 +335,7 @@ export class RecorderService extends EventEmitter {
     try {
       dir = await createSessionDir(this.opts.recordingsRoot)
     } catch (err) {
+      // i18n-ignore: 内部错误，界面上由 HudView 按种类显示，原文只进日志
       this.setState('error', { error: `无法创建录制目录：${String(err)}` })
       throw err
     }
@@ -372,6 +382,7 @@ export class RecorderService extends EventEmitter {
       session.startTimer = null
       if (this.info.state !== 'starting') return
       this.opts.log.error('recorder: 启动超时')
+      // i18n-ignore: 内部错误，界面上由 HudView 按种类显示，原文只进日志
       session.lastError = `录制程序 ${this.opts.startTimeoutMs / 1000} 秒内没有开始录制`
       child.kill('SIGKILL')
     }, this.opts.startTimeoutMs)
@@ -400,6 +411,7 @@ export class RecorderService extends EventEmitter {
         }
         break
       case 'error':
+        // i18n-ignore: 内部错误，界面上由 HudView 按种类显示，原文只进日志
         session.lastError = String(ev.message ?? '未知错误')
         this.opts.log.error(`recorder error: ${session.lastError}`)
         break
@@ -454,6 +466,7 @@ export class RecorderService extends EventEmitter {
     const session = this.session
     if (this.info.state === 'stopping' && session?.stopped) return session.stopped.promise
     if (this.info.state !== 'recording' || !session) {
+      // i18n-ignore: 内部错误，界面上由 HudView 按种类显示，原文只进日志
       return Promise.reject(new Error(`当前状态 ${this.info.state}，不能停止录制`))
     }
     session.stopped = deferred<SessionResult>()
@@ -469,6 +482,7 @@ export class RecorderService extends EventEmitter {
       session.stopTimer = null
       if (session.closed) return
       this.opts.log.warn('recorder: 停止超时，发送 SIGTERM')
+      // i18n-ignore: 内部错误，界面上由 HudView 按种类显示，原文只进日志
       session.lastError ??= '录制程序没有按时收尾'
       session.child.kill('SIGTERM')
       session.killTimer = setTimeout(() => {
@@ -521,11 +535,13 @@ export class RecorderService extends EventEmitter {
 
     // 异常结束：录到不足 1 秒的会话目录删掉；否则保留已写出的文件，状态里带会话目录
     const stoppedDetail = stoppedReason?.replace(/^error:?\s*/, '').trim()
+    // i18n-ignore-start: 只进日志和状态，界面上由 HudView 按种类显示
     const detail = spawnErr
       ? `无法启动录制程序：${spawnErr.message}`
       : (session.lastError ??
         (stoppedDetail || null) ??
         `录制程序意外退出（退出码 ${String(code)}${signal ? `，信号 ${signal}` : ''}）`)
+    // i18n-ignore-end
     const savedSec = session.startedAtMs === null ? 0 : (Date.now() - session.startedAtMs) / 1000
     this.opts.log.error(`recorder: ${detail}（会话目录 ${session.dir}，已录 ${savedSec.toFixed(1)} 秒）`)
     let sessionDir: string | null = session.dir
@@ -539,6 +555,8 @@ export class RecorderService extends EventEmitter {
     }
     const err = new Error(detail)
     this.setState('error', { startedAt: null, error: detail, sessionDir })
+    // 没开始就失败的不算「中断」；应用退出时结束子进程也不算
+    if (session.startedAtMs !== null && !this.closing) this.emit('interrupted', sessionDir !== null)
     session.started.reject(err)
     session.stopped?.reject(err)
   }

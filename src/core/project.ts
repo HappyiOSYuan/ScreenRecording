@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n/core'
 import { generateAutoZooms } from './autoZoom'
 import type {
   BackgroundSettings,
@@ -63,13 +64,13 @@ const oneOf = <T extends string>(v: unknown, allowed: readonly T[], def: T): T =
   typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : def
 
 function parseZoom(v: unknown, index: number): ZoomRegion {
-  if (!isObj(v)) throw new ProjectError(`zooms[${index}] 不是对象`)
+  if (!isObj(v)) throw new ProjectError(t('zooms[{index}] 不是对象', { index }))
   const start = v.start
   const end = v.end
   if (typeof start !== 'number' || !Number.isFinite(start))
-    throw new ProjectError(`zooms[${index}].start 不是数字`)
+    throw new ProjectError(t('zooms[{index}].start 不是数字', { index }))
   if (typeof end !== 'number' || !Number.isFinite(end))
-    throw new ProjectError(`zooms[${index}].end 不是数字`)
+    throw new ProjectError(t('zooms[{index}].end 不是数字', { index }))
   let focus: ZoomRegion['focus'] = 'follow'
   if (isObj(v.focus) && typeof v.focus.x === 'number' && typeof v.focus.y === 'number') {
     focus = { x: v.focus.x, y: v.focus.y }
@@ -89,7 +90,7 @@ function migrate(raw: Obj, from: number): Obj {
   let cur = raw
   for (let v = from; v < PROJECT_VERSION; v++) {
     const step = MIGRATIONS[v]
-    if (!step) throw new ProjectError(`缺少 v${v} → v${v + 1} 的迁移`)
+    if (!step) throw new ProjectError(t('缺少 v{from} → v{to} 的迁移', { from: v, to: v + 1 }))
     cur = step(cur)
   }
   return cur
@@ -101,18 +102,18 @@ const MIGRATIONS: Record<number, (p: Obj) => Obj> = {}
  * 关键字段（source、trim、zooms 里的时间）类型不对时抛 ProjectError。
  */
 export function parseProject(json: unknown): Project {
-  if (!isObj(json)) throw new ProjectError('工程文件不是对象')
+  if (!isObj(json)) throw new ProjectError(t('工程文件不是对象'))
   const version = json.version === undefined ? PROJECT_VERSION : json.version
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 1)
-    throw new ProjectError('version 无效')
+    throw new ProjectError(t('version 无效'))
   if (version > PROJECT_VERSION)
-    throw new ProjectError(`工程文件版本 ${version} 高于当前支持的 ${PROJECT_VERSION}，请升级应用`)
+    throw new ProjectError(t('工程文件版本 {version} 高于当前支持的 {supported}，请升级应用', { version, supported: PROJECT_VERSION }))
   const o = version < PROJECT_VERSION ? migrate(json, version) : json
 
   const src = isObj(o.source) ? o.source : {}
   const trim = isObj(o.trim) ? o.trim : {}
   const zoomsRaw = o.zooms === undefined ? [] : o.zooms
-  if (!Array.isArray(zoomsRaw)) throw new ProjectError('zooms 不是数组')
+  if (!Array.isArray(zoomsRaw)) throw new ProjectError(t('zooms 不是数组'))
   const bg = isObj(o.background) ? o.background : {}
   const fr = isObj(o.frame) ? o.frame : {}
   const cu = isObj(o.cursor) ? o.cursor : {}

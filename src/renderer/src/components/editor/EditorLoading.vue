@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // 加载态（画板 8）：预览区 16:10 骨架 + 旋转指示，时间轴与参数区同结构骨架，导出按钮禁用。
+import { t } from '../../i18n'
 import UiIcon from '../ui/UiIcon.vue'
 import EditorShell from './EditorShell.vue'
 
@@ -12,8 +13,8 @@ defineProps<{ title: string }>()
       <div :class="['canvas-wrap', { compact }]">
         <div class="skel-canvas" role="status">
           <div class="ring"><UiIcon name="loader-circle" :size="20" spin class="spinner" /></div>
-          <div class="head">正在加载录制</div>
-          <div class="sub">正在读取视频帧与生成自动缩放</div>
+          <div class="head">{{ t('正在加载录制') }}</div>
+          <div class="sub">{{ t('正在读取视频帧与生成自动缩放') }}</div>
         </div>
       </div>
     </template>

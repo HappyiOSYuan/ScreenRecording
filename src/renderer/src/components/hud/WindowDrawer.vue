@@ -2,6 +2,7 @@
 // 窗口面板（画板 4–6）：宽 724，2 列网格；超过 4 个窗口时在面板内纵向滚动（视口最高 200）。
 // 竖排：宽 368 单列，超过 5 个窗口时在面板内滚动（视口最高 416，屏幕矮时收缩）；↑ ↓ 逐项切换。
 // 面板是一个 listbox：Tab 进入后焦点落在当前选中项，方向键在网格内移动并选中。
+import { t } from '../../i18n'
 import { computed, ref } from 'vue'
 import type { WindowInfo } from '@shared/ipc'
 import UiIcon from '../ui/UiIcon.vue'
@@ -66,15 +67,15 @@ function onKey(e: KeyboardEvent, i: number, w: WindowInfo): void {
 </script>
 
 <template>
-  <section :class="['panel', { scrollable, vertical }]" aria-label="选择应用窗口">
-    <p v-if="degraded" id="window-list-unavailable" class="empty">暂时无法读取窗口列表</p>
+  <section :class="['panel', { scrollable, vertical }]" :aria-label="t('选择应用窗口')">
+    <p v-if="degraded" id="window-list-unavailable" class="empty">{{ t('暂时无法读取窗口列表') }}</p>
     <div
       v-else
       ref="listEl"
       :class="['scroll', { limited: scrollable }]"
       :style="vertical && scrollable && maxHeight ? { maxHeight: `${maxHeight}px` } : undefined"
       role="listbox"
-      aria-label="窗口列表"
+      :aria-label="t('窗口列表')"
     >
       <div class="grid">
         <button
@@ -86,7 +87,7 @@ function onKey(e: KeyboardEvent, i: number, w: WindowInfo): void {
           :tabindex="tabIndexOf(w, i)"
           :class="['item', { selected: selectedId === w.id }]"
           :data-window-id="w.id"
-          :title="`${w.title || '无标题'} — ${w.appName}`"
+          :title="`${w.title || t('无标题')} — ${w.appName}`"
           @click="onClick(w)"
           @keydown="onKey($event, i, w)"
         >
@@ -95,7 +96,7 @@ function onKey(e: KeyboardEvent, i: number, w: WindowInfo): void {
             <UiIcon v-else name="app-window" :size="16" />
           </span>
           <span class="info">
-            <span class="wtitle ellipsis">{{ w.title || '无标题' }}</span>
+            <span class="wtitle ellipsis">{{ w.title || t('无标题') }}</span>
             <span class="wapp">{{ w.appName }}</span>
           </span>
           <UiIcon v-if="selectedId === w.id" class="check" name="check" :size="16" />

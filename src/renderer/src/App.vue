@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from './i18n'
 import { onMounted } from 'vue'
 import { APP_NAME } from '@shared/app'
 import { useAppStore } from './stores/app'
@@ -11,7 +12,7 @@ onMounted(() => store.load())
   <main class="app">
     <h1>{{ APP_NAME }}</h1>
     <p v-if="store.info" id="info">
-      版本 {{ store.info.version }}
+      {{ t('版本 {version}', { version: store.info.version }) }}
     </p>
   </main>
 </template>

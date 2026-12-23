@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 缩放轨：片段排布、选中、拖动（整体移动 / 拉两端）、窄片段浮标。
 // 拖动过程只改本地 draft，松手才 emit('commit') 写入工程（自动保存因此只触发一次）。
+import { t } from '../../i18n'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import type { ZoomRegion } from '@core/types'
 import { formatClock } from '../../editor/playback'
@@ -128,7 +129,7 @@ const badgeStyle = computed(() => {
 
 <template>
   <div class="tl-track-row zoom-track" data-testid="zoom-track">
-    <div class="tl-track-label"><UiIcon name="zoom-in" :size="13" /><span>缩放</span></div>
+    <div class="tl-track-label"><UiIcon name="zoom-in" :size="13" /><span>{{ t('缩放') }}</span></div>
     <div class="lane" @pointerdown.self="onLaneDown">
       <div ref="plane" class="plane" @pointerdown.self="onLaneDown">
         <ZoomBlock

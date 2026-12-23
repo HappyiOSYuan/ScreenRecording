@@ -1,5 +1,6 @@
 // 把 RecorderService 接到 IPC，并编排录制流程：
 // 权限检查 → 倒计时 → start → …… → stop → 隐藏 HUD → 打开编辑器。
+import { t } from '@shared/i18n/core'
 import { ipcMain, shell } from 'electron'
 import {
   IPC,
@@ -35,6 +36,8 @@ const KINDS: readonly PermissionKind[] = ['screen', 'accessibility', 'microphone
 export interface RecorderFlow {
   begin(options: BeginOptions): Promise<BeginResult>
   stop(): Promise<SessionResult>
+  /** 正在开始（权限检查、倒计时）或录制 / 收尾中 */
+  isBusy(): boolean
 }
 
 export function registerRecorderIpc(service: RecorderService, ui: RecorderUi, thumbDir: string): RecorderFlow {
@@ -92,11 +95,11 @@ export function registerRecorderIpc(service: RecorderService, ui: RecorderUi, th
   ipcMain.handle(IPC.recorderSources, (): Promise<SourceList> => service.listSources(thumbDir))
   ipcMain.handle(IPC.recorderPermissions, (): Promise<PermissionStatus> => service.permissions())
   ipcMain.handle(IPC.recorderRequestPermission, (_e, kind: PermissionKind): Promise<PermissionStatus> => {
-    if (!KINDS.includes(kind)) throw new Error(`未知权限 ${String(kind)}`)
+    if (!KINDS.includes(kind)) throw new Error(t('未知权限 {kind}', { kind: String(kind) }))
     return service.requestPermission(kind)
   })
   ipcMain.handle(IPC.recorderOpenSettings, (_e, kind: PermissionKind): Promise<void> => {
-    if (!KINDS.includes(kind)) throw new Error(`未知权限 ${String(kind)}`)
+    if (!KINDS.includes(kind)) throw new Error(t('未知权限 {kind}', { kind: String(kind) }))
     // Windows 只有麦克风隐私页可跳
     return shell.openExternal(process.platform === 'win32' ? WINDOWS_MIC_SETTINGS_URL : SETTINGS_URL[kind])
   })
@@ -106,10 +109,12 @@ export function registerRecorderIpc(service: RecorderService, ui: RecorderUi, th
   })
   ipcMain.handle(IPC.recorderOpenSaved, async (): Promise<void> => {
     const dir = service.getInfo().sessionDir
-    if (!dir) throw new Error('没有可打开的录制内容')
+    if (!dir) throw new Error(t('没有可打开的录制内容'))
     await ui.openEditor(dir)
   })
   ipcMain.handle(IPC.recorderGetState, (): RecorderStateInfo => service.getInfo())
 
-  return { begin, stop }
+  const isBusy = (): boolean => beginning || (service.state !== 'idle' && service.state !== 'error')
+
+  return { begin, stop, isBusy }
 }

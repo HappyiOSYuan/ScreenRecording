@@ -110,7 +110,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ScreenRecording-win-x64
-          path: dist/ScreenRecording-*-win-x64.exe
+          # latest.yml 是应用内更新要读的文件，和安装包一起传到 Release（见 docs/RELEASE.md）
+          path: |
+            dist/ScreenRecording-*-win-x64.exe
+            dist/ScreenRecording-*-win-x64.exe.blockmap
+            dist/latest.yml
           if-no-files-found: error
 
       - name: fail if e2e failed

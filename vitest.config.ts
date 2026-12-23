@@ -8,5 +8,5 @@ export default defineConfig({
       '@shared': resolve(__dirname, 'src/shared')
     }
   },
-  test: { include: ['src/**/*.test.ts'] }
+  test: { include: ['src/**/*.test.ts', 'scripts/**/*.test.mjs'] }
 })

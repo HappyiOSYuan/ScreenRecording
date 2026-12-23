@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 控制条（横排长条：录制前 / 录制中原地变「停止」；录制出错卡；拖到屏幕左右两侧变竖排）。同一个窗口，按状态换形态，
 // 内容尺寸通过 api.hud.setLayout 报告给主进程，由主进程摆放窗口。
+import { getLang, nativeText, t } from '../i18n'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { DisplayInfo, HudMode, HudOrientation, HudPlacement, PermissionStatus, RecorderStateInfo, WindowInfo } from '@shared/ipc'
 import ErrorCard from '../components/hud/ErrorCard.vue'
@@ -18,7 +19,9 @@ const degraded = ref(false)
 const source = ref<'display' | 'window'>('display')
 const windowId = ref<number | null>(null)
 const mic = ref(true)
-const micName = ref('麦克风')
+/** 设备名；空 = 没拿到，显示「麦克风」 */
+const deviceName = ref('')
+const micName = computed(() => (deviceName.value ? nativeText(deviceName.value) : t('麦克风')))
 const perms = ref<PermissionStatus | null>(null)
 const info = ref<RecorderStateInfo>({ state: 'idle', sessionDir: null, startedAt: null, error: null })
 const starting = ref(false)
@@ -70,15 +73,16 @@ const canStart = computed(() => (source.value === 'display' ? displays.value.len
 
 /** 把录制程序的原始错误译成人话；原始信息已由主进程写日志 */
 function errorReason(raw: string): string {
-  if (/-3805/.test(raw)) return '系统中断了录制'
-  if (/window closed|窗口.*关闭/i.test(raw)) return '被录制的窗口已关闭'
-  return '录制程序出错'
+  if (/-3805/.test(raw)) return t('系统中断了录制')
+  // i18n-ignore: 匹配录制程序的原始错误
+  if (/window closed|窗口.*关闭/i.test(raw)) return t('被录制的窗口已关闭')
+  return t('录制程序出错')
 }
 
 // 会话目录还在 = 录到了内容（录到不足 1 秒的主进程已删掉目录）
 const errorText = computed(() => {
   const reason = errorReason(info.value.error ?? '')
-  return info.value.sessionDir ? `录制中断：${reason}，已保存之前的内容` : `录制没能开始：${reason}`
+  return info.value.sessionDir ? t('录制中断：{reason}，已保存之前的内容', { reason }) : t('录制没能开始：{reason}', { reason })
 })
 
 // ---- 数据 ----
@@ -109,14 +113,15 @@ async function refreshMicName(): Promise<void> {
   try {
     const named = perms.value?.micName?.trim()
     if (named) {
-      micName.value = named
+      deviceName.value = named
       return
     }
     const inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput')
     const def = inputs.find((d) => d.deviceId === 'default') ?? inputs[0]
-    micName.value = (def?.label ?? '').replace(/^(默认|Default)\s*[-–—]\s*/, '').trim() || '麦克风'
+    // i18n-ignore: 去掉系统给默认设备名加的前缀
+    deviceName.value = (def?.label ?? '').replace(/^(默认|Default)\s*[-–—]\s*/, '').trim()
   } catch {
-    micName.value = '麦克风'
+    deviceName.value = ''
   }
 }
 
@@ -314,7 +319,8 @@ function onDragDown(e: PointerEvent): void {
   window.addEventListener('pointercancel', endDrag)
 }
 
-watch([mode, orientation], async () => {
+// 换语言后长条宽度会变（窗口面板更宽时整体尺寸不变，ResizeObserver 不会触发）
+watch([mode, orientation, () => getLang()], async () => {
   await nextTick()
   reportLayout()
 })

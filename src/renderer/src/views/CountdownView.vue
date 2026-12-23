@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // 三秒倒计时（画板 3）：圆 120px，3px 靛蓝描边，大数字 50px 等宽 + 「即将开始」。主进程每秒推送一次。
+import { t } from '../i18n'
 import { onMounted, onUnmounted, ref } from 'vue'
 
 const n = ref(3)
@@ -15,7 +16,7 @@ onUnmounted(() => off?.())
   <div id="countdown" class="stage">
     <div class="circle">
       <span :key="n" class="num mono">{{ n }}</span>
-      <span class="label">即将开始</span>
+      <span class="label">{{ t('即将开始') }}</span>
     </div>
   </div>
 </template>

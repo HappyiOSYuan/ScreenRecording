@@ -302,6 +302,10 @@ test('裁剪：拖手柄改 trim、最短 1 秒、播放头被限制在有效区
   const page = win.page
   await flush(page)
 
+  // 时间轴的像素换算要等轨道宽度量好：裁剪区间铺满轨道后再取手柄位置
+  const laneWidth = (await box(page.getByTestId('video-track').locator('.lane'))).width
+  await expect.poll(async () => (await box(page.getByTestId('trim-active'))).width).toBeGreaterThan(laneWidth - 4)
+
   // 起点手柄向右拖：trim.start 变大，播放头被推到 trim.start
   const hs = await box(page.getByTestId('trim-handle-start'))
   await drag(page, { x: hs.x + 5, y: hs.y + hs.height / 2 }, { x: hs.x + 5 + 100, y: hs.y + hs.height / 2 }, async () => {
@@ -311,6 +315,8 @@ test('裁剪：拖手柄改 trim、最短 1 秒、播放头被限制在有效区
   })
   const t1 = await store(page, (s) => s.project.trim)
   expect(t1.start).toBeGreaterThan(0.6)
+  // 100px ≈ 1 秒。拖过头时后面的终点会停在 6（录制末尾），在这里就报出来
+  expect(t1.start, `轨道宽 ${laneWidth}`).toBeLessThan(1.6)
   await flush(page)
   await expect.poll(() => projectJson(dir).trim.start, { timeout: 3000 }).toBeCloseTo(t1.start, 5)
   await expect.poll(() => store(page, (s) => s.currentTime)).toBeGreaterThanOrEqual(t1.start - 1e-3)

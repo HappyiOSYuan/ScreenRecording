@@ -1,3 +1,4 @@
+import type { LangSetting, LangState } from '../shared/i18n/core'
 import type {
   AppInfo,
   BeginOptions,
@@ -13,6 +14,16 @@ import type {
   RecorderStateInfo,
   SourceList
 } from '../shared/ipc'
+import type { AppWindowView, UpdateBusy } from '../shared/appWindows'
+import type { NotifyPrefs, NotifySnapshot } from '../shared/notify'
+import type { UpdateInstallResult, UpdatePrefs, UpdateSnapshot } from '../shared/update'
+
+export interface LangApi {
+  /** 页面加载时的语言状态（同步可得） */
+  initial: LangState
+  set(setting: LangSetting): Promise<LangState>
+  onState(cb: (s: LangState) => void): () => void
+}
 
 export interface ExportApi {
   /** 系统保存对话框；取消返回 null */
@@ -24,6 +35,46 @@ export interface ExportApi {
   /** 关闭并删除半成品 */
   abort(id: number): Promise<void>
   reveal(path: string): Promise<void>
+  /** 上报导出结果（主进程据此决定是否弹通知）；只认 open 过的路径，用户取消不上报 */
+  report(path: string, ok: boolean): Promise<void>
+}
+
+export interface UpdateApi {
+  getState(): Promise<UpdateSnapshot>
+  /** 手动检查；结果在 state 里 */
+  check(): Promise<void>
+  download(): Promise<void>
+  cancel(): Promise<void>
+  /** 退出并安装；录制 / 导出中返回 busy。编辑器有未保存内容时会先询问，用户取消则放弃安装 */
+  install(): Promise<UpdateInstallResult>
+  skip(version: string): Promise<void>
+  /** 浏览器打开下载页（各种失败的退路） */
+  openRelease(): Promise<void>
+  setPrefs(patch: Partial<UpdatePrefs>): Promise<UpdatePrefs>
+  onState(cb: (s: UpdateSnapshot) => void): () => void
+  /** 现在不能重启安装的原因 */
+  getBusy(): Promise<UpdateBusy>
+  /** 只在更新小窗里推送 */
+  onBusy(cb: (b: UpdateBusy) => void): () => void
+}
+
+export interface AppWindowsApi {
+  open(view: AppWindowView): Promise<void>
+  close(): Promise<void>
+  /** 页面内容准备好了，可以显示 */
+  ready(): Promise<void>
+  /** 更新小窗按内容调整高度 */
+  setHeight(height: number): Promise<void>
+  /** 只打开 https 地址 */
+  openExternal(url: string): Promise<void>
+}
+
+export interface NotifyApi {
+  getState(): Promise<NotifySnapshot>
+  setPrefs(patch: Partial<NotifyPrefs>): Promise<NotifyPrefs>
+  /** 打开系统的通知设置 */
+  openSettings(): Promise<void>
+  onState(cb: (s: NotifySnapshot) => void): () => void
 }
 
 export interface RecorderApi {
@@ -77,7 +128,11 @@ export interface Api {
   /** 当前系统：darwin | win32 | linux */
   platform: string
   getAppInfo(): Promise<AppInfo>
+  lang: LangApi
   export: ExportApi
+  update: UpdateApi
+  notify: NotifyApi
+  appWindows: AppWindowsApi
   recorder: RecorderApi
   hud: HudApi
   permissions: { start(): Promise<void> }

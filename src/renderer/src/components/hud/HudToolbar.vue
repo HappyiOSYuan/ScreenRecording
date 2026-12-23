@@ -4,6 +4,7 @@
 // 高 52，Tab 顺序即 DOM 顺序；← → 在两个录制对象之间切换。
 // 贴边竖排（方向 B「图标加短字」）：同一套控件、同一套状态，只换布局——宽 80，图标在上、11px 短字在下；
 // 麦克风设备名与「关闭」的文字放进内侧悬停提示；录制中计时在「停止」正上方（红点在上、数字在下）。
+import { t } from '../../i18n'
 import { computed } from 'vue'
 import UiIcon from '../ui/UiIcon.vue'
 import UiSwitch from '../ui/UiSwitch.vue'
@@ -65,18 +66,18 @@ function onModeKey(e: KeyboardEvent, current: 'display' | 'window'): void {
     id="hud-card"
     :class="['bar', { v: vertical }, orientation === 'vertical-left' ? 'v-left' : orientation === 'vertical-right' ? 'v-right' : '']"
     :style="vertical && barShift ? { translate: `0 ${barShift}px` } : undefined"
-    aria-label="新建录屏"
+    :aria-label="t('新建录屏')"
     tabindex="-1"
   >
     <span class="tip-anchor">
-      <button type="button" class="close" aria-label="关闭" :disabled="locked" @click="emit('close')">
+      <button type="button" class="close" :aria-label="t('关闭')" :disabled="locked" @click="emit('close')">
         <UiIcon name="x" :size="16" />
       </button>
-      <span v-if="vertical" class="vtip" aria-hidden="true">关闭</span>
+      <span v-if="vertical" class="vtip" aria-hidden="true">{{ t('关闭') }}</span>
     </span>
     <span class="divider" />
 
-    <div class="modes" role="radiogroup" aria-label="录制对象">
+    <div class="modes" role="radiogroup" :aria-label="t('录制对象')">
       <button
         id="source-display"
         type="button"
@@ -88,7 +89,7 @@ function onModeKey(e: KeyboardEvent, current: 'display' | 'window'): void {
         @keydown="onModeKey($event, 'display')"
       >
         <UiIcon name="monitor" :size="iconMode" />
-        <span>整个屏幕</span>
+        <span>{{ t('整个屏幕') }}</span>
       </button>
       <button
         id="source-window"
@@ -102,7 +103,7 @@ function onModeKey(e: KeyboardEvent, current: 'display' | 'window'): void {
         @keydown="onModeKey($event, 'window')"
       >
         <UiIcon name="app-window" :size="iconMode" />
-        <span id="source-window-label" class="mode-label" :title="windowLabel || undefined">{{ windowLabel || '选择窗口' }}</span>
+        <span id="source-window-label" class="mode-label" :title="windowLabel || undefined">{{ windowLabel || t('选择窗口') }}</span>
       </button>
     </div>
     <span class="divider" />
@@ -114,7 +115,7 @@ function onModeKey(e: KeyboardEvent, current: 'display' | 'window'): void {
         </span>
         <!-- 竖排：设备名放进内侧悬停提示（同一个元素，id 不变） -->
         <span id="mic-name" :class="['mic-name', { off: !mic || micDisabled, vtip: vertical }]" :title="vertical ? undefined : micName">{{ micName }}</span>
-        <UiSwitch id="mic-switch" v-model="mic" label="麦克风" :disabled="micDisabled || locked" />
+        <UiSwitch id="mic-switch" v-model="mic" :label="t('麦克风')" :disabled="micDisabled || locked" />
       </div>
       <!-- 竖排：未展开抽屉时，麦克风未授权提示放在麦克风组内侧 -->
       <div v-if="vertical" class="v-notice-slot"><slot name="mic-notice" /></div>
@@ -138,7 +139,7 @@ function onModeKey(e: KeyboardEvent, current: 'display' | 'window'): void {
         <UiIcon v-if="phase === 'stopping'" name="loader-circle" :size="vertical ? 13 : 14" spin />
         <UiIcon v-else-if="phase === 'recording'" name="square" :size="12" class="sq" />
         <span v-else class="badge"><span class="core" /></span>
-        <span>{{ phase === 'stopping' ? '停止中' : phase === 'recording' ? '停止' : '开始录制' }}</span>
+        <span>{{ phase === 'stopping' ? t('停止中') : phase === 'recording' ? t('停止') : t('开始录制', { ctx: 'button' }) }}</span>
       </span>
     </button>
   </section>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 缩放轨上的一个片段（handoff §3.5）：自动（虚线）/ 手动（实心）/ 悬停 / 选中 / 拖动中。
 // 文字只在渲染宽度 ≥ 44px 时显示；更窄的片段靠 ZoomTrack 里的浮标说明，所以块内永远不会有被截断的文字。
+import { t } from '../../i18n'
 import { computed } from 'vue'
 import type { ZoomRegion } from '@core/types'
 import { showsLabel } from './timelineMath'
@@ -50,7 +51,7 @@ function onKey(e: KeyboardEvent): void {
     :style="{ left: `${left}px`, width: `${width}px` }"
     :data-zoom-id="zoom.id"
     :data-origin="zoom.origin"
-    :aria-label="`缩放片段 ${label}，${zoom.origin === 'manual' ? '手动修改' : '自动生成'}`"
+    :aria-label="t('缩放片段 {label}，{origin}', { label, origin: zoom.origin === 'manual' ? t('手动修改') : t('自动生成') })"
     :aria-pressed="selected"
     @pointerdown="onDown"
     @pointerenter="emit('enter')"

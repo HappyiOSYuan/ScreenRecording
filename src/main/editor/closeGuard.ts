@@ -1,4 +1,5 @@
 // 编辑器窗口的关闭拦截：改动状态由渲染进程上报；关闭时按 closePolicy 询问保存 / 删除。
+import { t } from '@shared/i18n/core'
 import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
@@ -27,6 +28,8 @@ export class EditorCloseGuard {
   private nextReq = 1
   private asking = false
   private quitting = false
+  /** 用户选择留下（或导出中拦下关闭）时调用：这次退出作废 */
+  onStay: () => void = () => undefined
 
   constructor(private readonly recordingsRoot: string) {
     ipcMain.on(IPC.editorReport, (e: IpcMainEvent, r: EditorReportPayload) => this.onReport(e, r))
@@ -44,6 +47,20 @@ export class EditorCloseGuard {
     this.quitting = on
   }
 
+  /** 正在退出，且还有编辑器要询问是否保存（用户可能取消这次退出） */
+  quitNeedsPrompt(): boolean {
+    return this.quitting && [...this.entries.values()].some((e) => !e.allowClose && decideClose(e.openedAsNew, e.report) !== 'none')
+  }
+
+  isExporting(): boolean {
+    return [...this.entries.values()].some((e) => e.report.exporting)
+  }
+
+  private stay(): void {
+    this.quitting = false
+    this.onStay()
+  }
+
   attach(win: BrowserWindow, dir: string, openedAsFreshRecording: boolean): void {
     const entry: Entry = {
       dir,
@@ -58,7 +75,7 @@ export class EditorCloseGuard {
       const kind = decideClose(entry.openedAsNew, entry.report)
       if (kind === 'none') {
         // 导出中：不弹框，交给页面的 beforeunload 拦截；这次不会真的退出
-        if (entry.report.exporting) this.quitting = false
+        if (entry.report.exporting) this.stay()
         return
       }
       e.preventDefault()
@@ -90,7 +107,9 @@ export class EditorCloseGuard {
     try {
       const prompt = promptFor(kind, basename(entry.dir), process.platform)
       let choice: CloseChoice | null = resolveTestChoice(devOnly('SCREENRECORDING_TEST_CLOSE_CHOICE'), prompt)
-      if (choice === null) {
+      // 测试钩子也像真对话框一样异步给结果：退出时其他窗口能看到「还在询问」
+      if (choice !== null) await new Promise((resolve) => setImmediate(resolve))
+      else {
         if (win.isMinimized()) win.restore()
         win.show()
         const r = await dialog.showMessageBox(win, {
@@ -106,15 +125,15 @@ export class EditorCloseGuard {
         choice = prompt.choices[r.response] ?? 'cancel'
       }
       if (choice === 'cancel') {
-        this.quitting = false
+        this.stay()
         return
       }
       if (choice === 'save') {
         const res = await this.requestSave(win)
         if (!res.ok) {
-          this.quitting = false
+          this.stay()
           log.warn(`关闭前保存失败：${res.message ?? ''}`)
-          await this.showError(win, res.message ?? '保存失败')
+          await this.showError(win, res.message ?? t('保存失败'))
           return
         }
         await this.closeWindow(win, entry)
@@ -168,16 +187,16 @@ export class EditorCloseGuard {
         this.pendingSaves.delete(id)
         resolve(r)
       }
-      const timer = setTimeout(() => done({ ok: false, message: '保存超时' }), SAVE_TIMEOUT_MS)
+      const timer = setTimeout(() => done({ ok: false, message: t('保存超时') }), SAVE_TIMEOUT_MS)
       this.pendingSaves.set(id, done)
-      if (win.isDestroyed()) done({ ok: false, message: '窗口已关闭' })
+      if (win.isDestroyed()) done({ ok: false, message: t('窗口已关闭') })
       else win.webContents.send(IPC.editorSaveRequest, id)
     })
   }
 
   private async showError(win: BrowserWindow | null, message: string): Promise<void> {
     if (devOnly('SCREENRECORDING_TEST_CLOSE_CHOICE')) return // 测试时不弹框
-    const opts = { type: 'error' as const, message: '无法保存', detail: message, buttons: ['好'] }
+    const opts = { type: 'error' as const, message: t('无法保存'), detail: message, buttons: [t('好')] }
     if (win && !win.isDestroyed()) await dialog.showMessageBox(win, opts)
     else await dialog.showMessageBox(opts)
   }

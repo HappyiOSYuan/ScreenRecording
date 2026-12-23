@@ -2,6 +2,7 @@
 // 参数面板：当前缩放卡、背景、画框与光标。
 // 基准布局（≥1260×780）：两栏——左「当前缩放 + 背景」，右「画框与光标」；
 // 紧凑布局（1100×700）：顶部三段分页「当前缩放 / 背景与画框 / 光标」（画板 11/12）。
+import { t } from '../../i18n'
 import { computed, ref, watch } from 'vue'
 import {
   GRADIENT_PRESETS,
@@ -23,9 +24,9 @@ const p = computed(() => store.project!)
 // ---- 当前缩放 ----
 
 const zoom = computed(() => store.selectedZoom)
-const zoomTag = computed(() => (zoom.value?.origin === 'auto' ? '自动生成' : '手动修改'))
+const zoomTag = computed(() => (zoom.value?.origin === 'auto' ? t('自动生成') : t('手动修改')))
 const zoomRange = computed(() =>
-  zoom.value ? `${formatClock(zoom.value.start)} 至 ${formatClock(zoom.value.end)}` : ''
+  zoom.value ? t('{start} 至 {end}', { start: formatClock(zoom.value.start), end: formatClock(zoom.value.end) }) : ''
 )
 const zoomLength = computed(() => (zoom.value ? (zoom.value.end - zoom.value.start).toFixed(1) : ''))
 const zoomScale = computed({
@@ -50,11 +51,11 @@ watch(
     bgTab.value = t
   }
 )
-const bgTabs: { value: BgTab; label: string }[] = [
-  { value: 'color', label: '纯色' },
-  { value: 'gradient', label: '渐变' },
-  { value: 'wallpaper', label: '壁纸' }
-]
+const bgTabs = computed<{ value: BgTab; label: string }[]>(() => [
+  { value: 'color', label: t('纯色') },
+  { value: 'gradient', label: t('渐变') },
+  { value: 'wallpaper', label: t('壁纸') }
+])
 interface Swatch {
   id: string
   name: string
@@ -84,7 +85,7 @@ interface Row {
 const frameRows = computed<Row[]>(() => [
   {
     id: 'padding',
-    label: '留白',
+    label: t('留白'),
     min: 0,
     max: 20,
     step: 1,
@@ -94,7 +95,7 @@ const frameRows = computed<Row[]>(() => [
   },
   {
     id: 'radius',
-    label: '圆角',
+    label: t('圆角'),
     min: 0,
     max: 24,
     step: 1,
@@ -104,7 +105,7 @@ const frameRows = computed<Row[]>(() => [
   },
   {
     id: 'shadow',
-    label: '阴影',
+    label: t('阴影'),
     min: 0,
     max: 100,
     step: 5,
@@ -116,7 +117,7 @@ const frameRows = computed<Row[]>(() => [
 const cursorRows = computed<Row[]>(() => [
   {
     id: 'cursor-size',
-    label: '光标大小',
+    label: t('光标大小'),
     min: 1.0,
     max: 2.5,
     step: 0.1,
@@ -126,7 +127,7 @@ const cursorRows = computed<Row[]>(() => [
   },
   {
     id: 'cursor-smoothing',
-    label: '光标平滑',
+    label: t('光标平滑'),
     min: 0,
     max: 100,
     step: 5,
@@ -144,11 +145,11 @@ const ripple = computed({
 
 type Page = 'zoom' | 'style' | 'cursor'
 const page = ref<Page>('zoom')
-const pages: { value: Page; label: string }[] = [
-  { value: 'zoom', label: '当前缩放' },
-  { value: 'style', label: '背景与画框' },
-  { value: 'cursor', label: '光标' }
-]
+const pages = computed<{ value: Page; label: string }[]>(() => [
+  { value: 'zoom', label: t('当前缩放', { ctx: 'tab' }) },
+  { value: 'style', label: t('背景与画框') },
+  { value: 'cursor', label: t('光标') }
+])
 // 选中片段时自动切到「当前缩放」
 watch(
   () => store.selectedZoomId,
@@ -165,37 +166,37 @@ watch(
       <div v-if="zoom" class="zoom-card" data-testid="zoom-card">
         <div class="hd">
           <div class="hd-left">
-            <span class="title ink">当前缩放</span>
+            <span class="title ink">{{ t('当前缩放') }}</span>
             <span class="tag">{{ zoomTag }}</span>
           </div>
-          <button type="button" class="danger-icon" aria-label="删除缩放片段" @click="removeZoom">
+          <button type="button" class="danger-icon" :aria-label="t('删除缩放片段')" @click="removeZoom">
             <UiIcon name="trash-2" :size="13" />
           </button>
         </div>
         <div class="range mono">{{ zoomRange }}</div>
         <div class="slider-row">
           <div class="slider-head">
-            <span class="ink">放大倍数</span>
+            <span class="ink">{{ t('放大倍数') }}</span>
             <span class="val accent mono">{{ fmtScale(zoomScale) }}</span>
           </div>
-          <UiSlider v-model="zoomScale" :min="ZOOM_SCALE_RANGE.min" :max="ZOOM_SCALE_RANGE.max" :step="ZOOM_SCALE_RANGE.step" label="放大倍数" />
+          <UiSlider v-model="zoomScale" :min="ZOOM_SCALE_RANGE.min" :max="ZOOM_SCALE_RANGE.max" :step="ZOOM_SCALE_RANGE.step" :label="t('放大倍数')" />
         </div>
       </div>
       <div v-else class="zoom-empty" data-testid="zoom-empty">
         <div class="hd">
-          <span class="title">缩放片段</span>
+          <span class="title">{{ t('缩放片段') }}</span>
           <UiButton class="add-btn" size="sm" @click="store.addZoom()">
             <UiIcon name="plus" :size="12" />
-            <span>添加缩放</span>
+            <span>{{ t('添加缩放') }}</span>
           </UiButton>
         </div>
-        <div class="empty-text">未选中缩放片段</div>
+        <div class="empty-text">{{ t('未选中缩放片段') }}</div>
       </div>
 
       <div class="bg-block">
         <div class="hd">
-          <span class="title">背景</span>
-          <div class="bg-seg"><UiSegmented v-model="bgTab" :options="bgTabs" label="背景类型" /></div>
+          <span class="title">{{ t('背景') }}</span>
+          <div class="bg-seg"><UiSegmented v-model="bgTab" :options="bgTabs" :label="t('背景类型')" /></div>
         </div>
         <div class="swatch-grid">
           <button
@@ -214,7 +215,7 @@ watch(
     </div>
 
     <div class="frame-box">
-      <div class="title">画框与光标</div>
+      <div class="title">{{ t('画框与光标') }}</div>
       <div v-for="r in frameRows" :key="r.id" class="slider-row">
         <div class="slider-head">
           <span>{{ r.label }}</span>
@@ -232,60 +233,60 @@ watch(
         </div>
       </div>
       <div class="switch-row">
-        <span>点击涟漪</span>
-        <UiSwitch v-model="ripple" label="点击涟漪" />
+        <span>{{ t('点击涟漪') }}</span>
+        <UiSwitch v-model="ripple" :label="t('点击涟漪')" />
       </div>
     </div>
   </div>
 
   <!-- ============ 紧凑布局：三段分页 ============ -->
   <template v-else>
-    <UiSegmented v-model="page" :options="pages" label="参数分页" class="tabs" />
+    <UiSegmented v-model="page" :options="pages" :label="t('参数分页')" class="tabs" />
 
     <div v-if="page === 'zoom'" class="page" data-testid="page-zoom">
       <template v-if="zoom">
         <div class="hd">
           <div class="zoom-head">
             <div class="hd-left">
-              <span class="title">缩放片段</span>
+              <span class="title">{{ t('缩放片段') }}</span>
               <span class="tag">{{ zoomTag }}</span>
             </div>
-            <span class="range mono">{{ zoomRange }}（{{ zoomLength }}s）</span>
+            <span class="range mono">{{ t('{range}（{length}s）', { range: zoomRange, length: zoomLength }) }}</span>
           </div>
           <button type="button" class="danger-soft" @click="removeZoom">
             <UiIcon name="trash-2" :size="12" />
-            <span>删除</span>
+            <span>{{ t('删除') }}</span>
           </button>
         </div>
         <div class="slider-row">
           <div class="slider-head">
-            <span>放大倍数</span>
+            <span>{{ t('放大倍数') }}</span>
             <span class="val accent mono">{{ fmtScale(zoomScale) }}</span>
           </div>
-          <UiSlider v-model="zoomScale" :min="ZOOM_SCALE_RANGE.min" :max="ZOOM_SCALE_RANGE.max" :step="ZOOM_SCALE_RANGE.step" label="放大倍数" />
+          <UiSlider v-model="zoomScale" :min="ZOOM_SCALE_RANGE.min" :max="ZOOM_SCALE_RANGE.max" :step="ZOOM_SCALE_RANGE.step" :label="t('放大倍数')" />
         </div>
         <div class="time-pair">
-          <div class="hd"><span class="muted">开始</span><span class="mono strong">{{ formatClock(zoom.start) }}</span></div>
-          <div class="hd"><span class="muted">结束</span><span class="mono strong">{{ formatClock(zoom.end) }}</span></div>
+          <div class="hd"><span class="muted">{{ t('开始') }}</span><span class="mono strong">{{ formatClock(zoom.start) }}</span></div>
+          <div class="hd"><span class="muted">{{ t('结束') }}</span><span class="mono strong">{{ formatClock(zoom.end) }}</span></div>
         </div>
       </template>
       <div v-else class="zoom-empty" data-testid="zoom-empty">
         <div class="hd">
-          <span class="title">缩放片段</span>
+          <span class="title">{{ t('缩放片段') }}</span>
           <UiButton class="add-btn" size="sm" @click="store.addZoom()">
             <UiIcon name="plus" :size="12" />
-            <span>添加缩放</span>
+            <span>{{ t('添加缩放') }}</span>
           </UiButton>
         </div>
-        <div class="empty-text">未选中缩放片段</div>
+        <div class="empty-text">{{ t('未选中缩放片段') }}</div>
       </div>
     </div>
 
     <div v-else-if="page === 'style'" class="page style-page" data-testid="page-style">
       <div class="bg-block">
         <div class="hd">
-          <span class="title">背景</span>
-          <div class="bg-seg"><UiSegmented v-model="bgTab" :options="bgTabs" label="背景类型" /></div>
+          <span class="title">{{ t('背景') }}</span>
+          <div class="bg-seg"><UiSegmented v-model="bgTab" :options="bgTabs" :label="t('背景类型')" /></div>
         </div>
         <div class="swatch-grid">
           <button
@@ -302,7 +303,7 @@ watch(
         </div>
       </div>
       <div class="frame-col">
-        <div class="title">画框</div>
+        <div class="title">{{ t('画框') }}</div>
         <div v-for="r in frameRows" :key="r.id" class="slider-row">
           <div class="slider-head">
             <span>{{ r.label }}</span>
@@ -322,8 +323,8 @@ watch(
         <UiSlider :model-value="r.value" :min="r.min" :max="r.max" :step="r.step" :label="r.label" @update:model-value="r.set" />
       </div>
       <div class="switch-row">
-        <span>点击涟漪</span>
-        <UiSwitch v-model="ripple" label="点击涟漪" />
+        <span>{{ t('点击涟漪') }}</span>
+        <UiSwitch v-model="ripple" :label="t('点击涟漪')" />
       </div>
     </div>
   </template>
@@ -488,6 +489,10 @@ watch(
 }
 .bg-seg {
   width: 150px;
+}
+/* 英文选项更长 */
+.bg-seg:lang(en) {
+  width: 180px;
 }
 .swatch-grid {
   display: grid;

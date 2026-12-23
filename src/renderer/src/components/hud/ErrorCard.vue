@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // 录制出错卡（画板 10）：宽 560，红色描边；错误正文放在浅红框里，右下角按钮。
+import { t } from '../../i18n'
 import { nextTick, onMounted, ref } from 'vue'
 import UiButton from '../ui/UiButton.vue'
 import UiIcon from '../ui/UiIcon.vue'
@@ -20,15 +21,15 @@ onMounted(async () => {
   <section :class="['card', { vertical }]" role="alert">
     <header class="head">
       <span class="badge"><UiIcon name="circle-alert" :size="15" /></span>
-      <span class="title">{{ canOpenSaved ? '录制已中断' : '录制没能开始' }}</span>
+      <span class="title">{{ canOpenSaved ? t('录制已中断') : t('录制没能开始') }}</span>
     </header>
     <div id="error-message" class="msg">{{ message }}</div>
     <footer class="foot">
       <template v-if="canOpenSaved">
-        <UiButton id="error-close" size="sm" @click="emit('close')">关闭</UiButton>
-        <UiButton id="error-open-saved" ref="openBtn" variant="primary" size="sm" @click="emit('openSaved')">打开已保存内容</UiButton>
+        <UiButton id="error-close" size="sm" @click="emit('close')">{{ t('关闭') }}</UiButton>
+        <UiButton id="error-open-saved" ref="openBtn" variant="primary" size="sm" @click="emit('openSaved')">{{ t('打开已保存内容') }}</UiButton>
       </template>
-      <UiButton v-else id="error-retry" ref="retryBtn" variant="primary" size="sm" @click="emit('retry')">重试</UiButton>
+      <UiButton v-else id="error-retry" ref="retryBtn" variant="primary" size="sm" @click="emit('retry')">{{ t('重试') }}</UiButton>
     </footer>
   </section>
 </template>

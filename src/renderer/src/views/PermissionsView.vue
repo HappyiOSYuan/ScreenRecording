@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 权限引导（画板 17、18）：屏幕录制（必需）、辅助功能（自动缩放）、麦克风（可选）。
 // 窗口获得焦点时重新查询；屏幕录制未开时「开始录制」禁用。
+import { t } from '../i18n'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import type { PermissionKind, PermissionStatus } from '@shared/ipc'
 import UiButton from '../components/ui/UiButton.vue'
@@ -19,19 +20,19 @@ interface Row {
 // Windows 没有「屏幕录制」「辅助功能」权限：只显示麦克风，也不拦录制
 const isWin = window.api.platform === 'win32'
 
-const allRows: Row[] = [
-  { kind: 'screen', name: '屏幕录制', tag: '必需', desc: '用于捕获整个屏幕或选定窗口的画面内容。', icon: 'monitor' },
+const allRows = computed<Row[]>(() => [
+  { kind: 'screen', name: t('屏幕录制'), tag: t('必需'), desc: t('用于捕获整个屏幕或选定窗口的画面内容。'), icon: 'monitor' },
   {
     kind: 'accessibility',
-    name: '辅助功能',
-    tag: '自动缩放',
-    desc: '用于记录点击位置，生成操作处的自动缩放与点击涟漪。',
+    name: t('辅助功能'),
+    tag: t('自动缩放'),
+    desc: t('用于记录点击位置，生成操作处的自动缩放与点击涟漪。'),
     icon: 'mouse-pointer-2'
   },
-  { kind: 'microphone', name: '麦克风', tag: '可选', desc: '用于在录屏时同步录制麦克风声音。', icon: 'mic' }
-]
+  { kind: 'microphone', name: t('麦克风'), tag: t('可选'), desc: t('用于在录屏时同步录制麦克风声音。'), icon: 'mic' }
+])
 
-const rows: Row[] = isWin ? allRows.filter((r) => r.kind === 'microphone') : allRows
+const rows = computed<Row[]>(() => (isWin ? allRows.value.filter((r) => r.kind === 'microphone') : allRows.value))
 
 function granted(kind: PermissionKind): boolean {
   const s = status.value
@@ -75,8 +76,8 @@ onUnmounted(() => window.removeEventListener('focus', refresh))
 <template>
   <main class="body">
     <div class="intro">
-      <h1>开启系统权限</h1>
-      <p>权限仅用于本地录制画面、记录点击生成缩放和录制人声。</p>
+      <h1>{{ t('开启系统权限') }}</h1>
+      <p>{{ t('权限仅用于本地录制画面、记录点击生成缩放和录制人声。') }}</p>
     </div>
 
     <ul class="list">
@@ -109,12 +110,12 @@ onUnmounted(() => window.removeEventListener('focus', refresh))
 
         <span v-if="granted(r.kind)" class="perm-status ok">
           <UiIcon name="check" :size="13" />
-          <span>已开启</span>
+          <span>{{ t('已开启') }}</span>
         </span>
         <div v-else-if="status" class="action-col">
           <span :class="['perm-status', r.kind === 'screen' ? 'err' : r.kind === 'accessibility' ? 'warn' : 'opt']">
             <UiIcon v-if="r.kind !== 'microphone'" name="circle-alert" :size="12" />
-            <span>未开启</span>
+            <span>{{ t('未开启') }}</span>
           </span>
           <UiButton
             :variant="r.kind === 'screen' || (r.kind === 'accessibility' && screenOk) ? 'primary' : 'secondary'"
@@ -122,17 +123,17 @@ onUnmounted(() => window.removeEventListener('focus', refresh))
             @click="openSettings(r.kind)"
           >
             <UiIcon name="external-link" :size="12" />
-            <span>打开系统设置</span>
+            <span>{{ t('打开系统设置') }}</span>
           </UiButton>
         </div>
       </li>
     </ul>
 
     <div class="footer">
-      <span v-if="status && !screenOk" class="note danger">需先开启「屏幕录制」权限</span>
-      <span v-else-if="status && !accessibilityOk" class="note">未开启辅助功能时将不自动生成缩放</span>
+      <span v-if="status && !screenOk" class="note danger">{{ t('需先开启「屏幕录制」权限') }}</span>
+      <span v-else-if="status && !accessibilityOk" class="note">{{ t('未开启辅助功能时将不自动生成缩放') }}</span>
       <span v-else class="note" />
-      <UiButton id="perm-start" variant="primary" :disabled="!screenOk" @click="startRecording">开始录制</UiButton>
+      <UiButton id="perm-start" variant="primary" :disabled="!screenOk" @click="startRecording">{{ t('开始录制') }}</UiButton>
     </div>
   </main>
 </template>

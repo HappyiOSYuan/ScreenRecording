@@ -1,6 +1,6 @@
 {
   "name": "screen-recording",
-  "version": "1.1.3",
+  "version": "1.2.0",
   "license": "AGPL-3.0-only",
   "private": true,
   "description": "ScreenRecording",
@@ -9,14 +9,18 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "build:recorder": "node scripts/build-recorder.mjs",
-    "typecheck": "vue-tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json && npm run check:i18n",
+    "check:i18n": "node scripts/check-i18n.mjs",
     "test": "vitest run",
     "test:e2e": "npm run build && playwright test",
-    "dist": "npm run build:recorder && npm run build && electron-builder --mac",
+    "dist": "npm run build:recorder && npm run build && electron-builder --mac --publish never",
+    "check:release": "node scripts/check-release.mjs",
+    "test:updater": "node scripts/test-updater.mjs",
     "dist:win": "npm run build && electron-builder --win --x64 --publish never",
     "fixture": "node scripts/make-fixture.mjs"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "lucide-vue-next": "^1.0.0",
     "mediabunny": "^1.66.8",
     "pinia": "^4.1.1",

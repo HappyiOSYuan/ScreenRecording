@@ -3,7 +3,7 @@
 import { ref } from 'vue'
 
 const model = defineModel<T>({ required: true })
-const props = defineProps<{ options: { value: T; label: string }[]; label?: string }>()
+const props = defineProps<{ options: { value: T; label: string }[]; label?: string; disabled?: boolean }>()
 const buttons = ref<HTMLButtonElement[]>([])
 
 function move(delta: number, from: number): void {
@@ -15,7 +15,7 @@ function move(delta: number, from: number): void {
 </script>
 
 <template>
-  <div class="ui-seg" role="radiogroup" :aria-label="label">
+  <div class="ui-seg" :class="{ disabled }" role="radiogroup" :aria-label="label" :aria-disabled="disabled || undefined">
     <button
       v-for="(o, i) in options"
       :key="String(o.value)"
@@ -24,6 +24,7 @@ function move(delta: number, from: number): void {
       role="radio"
       :aria-checked="model === o.value"
       :tabindex="model === o.value ? 0 : -1"
+      :disabled="disabled"
       :class="['item', { active: model === o.value }]"
       @click="model = o.value"
       @keydown.right.prevent="move(1, i)"
@@ -59,5 +60,16 @@ function move(delta: number, from: number): void {
   background: var(--segmented-active);
   color: var(--text-primary);
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+}
+.disabled {
+  background: var(--disabled-bg);
+}
+.disabled .item {
+  color: var(--disabled-text);
+}
+.disabled .item.active {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  box-shadow: none;
 }
 </style>

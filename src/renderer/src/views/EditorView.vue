@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 编辑器窗口（?view=editor&dir=<录制目录>）：打开录制 → 预览 / 参数面板 / 时间轴 / 导出弹窗。
 // 修改经 stores/editor 的 action 进入 project，手动保存（⌘S）写 project.json；关闭窗口时由主进程询问是否保存。。
+import { t } from '../i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import EditorLoading from '../components/editor/EditorLoading.vue'
@@ -19,7 +20,7 @@ setActivePinia(createPinia())
 const store = useEditorStore()
 
 const dir = new URLSearchParams(location.search).get('dir') ?? ''
-const title = computed(() => dir.split(/[\\/]/).filter(Boolean).pop() ?? '录制')
+const title = computed(() => dir.split(/[\\/]/).filter(Boolean).pop() ?? t('录制'))
 const sizeText = computed(() => (store.meta ? `${store.meta.sizePixels.w}×${store.meta.sizePixels.h}` : undefined))
 
 const exportOpen = ref(false)
@@ -116,10 +117,10 @@ function revealFolder(): void {
   <main v-else-if="store.error" class="error-screen">
     <div class="error-card">
       <UiIcon name="circle-alert" :size="20" class="error-icon" />
-      <p id="editor-error" class="error-text">无法打开录制：{{ store.error }}</p>
+      <p id="editor-error" class="error-text">{{ t('无法打开录制：{error}', { error: store.error }) }}</p>
       <UiButton id="reveal-btn" @click="revealFolder">
         <UiIcon name="folder-open" :size="14" />
-        <span>打开录制文件夹</span>
+        <span>{{ t('打开录制文件夹') }}</span>
       </UiButton>
     </div>
   </main>

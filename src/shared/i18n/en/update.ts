@@ -1,0 +1,37 @@
+const table: Record<string, string> = {
+  更新信息里的地址无效: 'The update information contains an invalid address',
+  '不允许访问 {host}': 'Access to {host} isn’t allowed',
+  '校验失败：无法读取当前应用的签名': 'Verification failed: can’t read this app’s signature',
+  不是从应用包里运行的: 'Not running from an app bundle',
+  '应用在磁盘映像或外接磁盘上，请先拖到「应用程序」文件夹': 'The app is on a disk image or external disk. Drag it to the Applications folder first.',
+  '应用被系统隔离运行，请先把它拖到「应用程序」文件夹再打开':
+    'macOS is running the app from a quarantined location. Drag it to the Applications folder and open it again.',
+  无法写入应用所在位置: 'The folder containing the app isn’t writable',
+  '更新服务器暂时拒绝了请求，请稍后再试': 'The update server is refusing requests for now. Try again later.',
+  '更新服务器返回 {status}': 'The update server returned {status}',
+  '无法连接更新服务器，请检查网络': 'Can’t reach the update server. Check your network.',
+  '写入下载文件失败：{reason}': 'Couldn’t write the download: {reason}',
+  '下载服务器返回 {status}': 'The download server returned {status}',
+  '下载中断，网络可能断开了': 'The download was interrupted. The network may be down.',
+  '校验失败：更新包里没有应用': 'Verification failed: the update contains no app',
+  '校验失败：更新包不是本应用': 'Verification failed: the update is a different app',
+  '校验失败：更新包的版本不对': 'Verification failed: the update has the wrong version',
+  '校验失败：更新包的签名不完整': 'Verification failed: the update’s signature is broken',
+  '校验失败：更新包的签名者与当前应用不一致': 'Verification failed: the update is signed by someone else',
+  '这个版本没有提供 {file}': 'This release doesn’t include {file}',
+  更新信息无法解析: 'Can’t read the update information',
+  '这个版本没有 {arch} 的更新包': 'This release has no update for {arch}',
+  没有可用的更新包: 'No update package is available',
+  '没有权限替换安装目录里的应用': 'No permission to replace the app in its installation folder',
+  '校验失败：下载的文件与发布的不一致，已删除，请重试':
+    'Verification failed: the download doesn’t match the release and was deleted. Try again.',
+  '校验失败：更新包无法解压': 'Verification failed: the update can’t be unpacked',
+  更新程序未就绪: 'The updater isn’t ready',
+  '校验失败：下载的文件与发布的不一致，请重试': 'Verification failed: the download doesn’t match the release. Try again.',
+  '无法连接下载服务器，请检查网络': 'Can’t reach the download server. Check your network.',
+  没有已下载的更新: 'No update has been downloaded',
+  '正在录制，停止后再重启更新': 'Recording in progress. Stop it before restarting to update.',
+  '正在导出，完成后再重启更新': 'Export in progress. Restart to update when it’s done.',
+  '更新包已不在，请重新下载': 'The downloaded update is gone. Download it again.'
+}
+export default table

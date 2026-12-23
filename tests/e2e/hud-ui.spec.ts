@@ -607,7 +607,7 @@ test('倒计时按 Esc：取消倒计时，长条留在原位并恢复可操作�
   await expect(hud.locator('#state')).toHaveText('recording', { timeout: 20000 })
 })
 
-test('倒计时开始时控制条获得键盘焦点：不用先点长条，Esc 即可取消', async () => {
+test('倒计时开始时控制条获得键盘焦点：不用先点长条，Esc 即可取消', { tag: '@focus' }, async () => {
   test.setTimeout(60000)
   await launch('normal')
   const hud = await viewPage('hud')

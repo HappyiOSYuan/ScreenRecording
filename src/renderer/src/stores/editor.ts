@@ -1,5 +1,6 @@
 // 编辑器状态：录制数据、工程（project.json 内容）、播放状态，以及所有修改工程的 action。
 // 界面和时间轴（T6b）都通过这里的 action 改工程；每个会改工程的 action 都会 revision++；与上次保存时的 revision 不同就是「有未保存改动」。
+import { t } from '../i18n'
 import { computed, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import {
@@ -165,17 +166,17 @@ export const useEditorStore = defineStore('editor', () => {
     error.value = null
     previewReady.value = false
     try {
-      if (!recordingDir) throw new Error('没有指定录制目录')
+      if (!recordingDir) throw new Error(t('没有指定录制目录'))
       const loaded = await window.api.project.load(recordingDir)
       const m = loaded.meta as RecordingMeta
-      const t = parseCursorJsonl(loaded.cursorText)
+      const tele = parseCursorJsonl(loaded.cursorText)
       let p: Project
       if (loaded.project) p = parseProject(loaded.project)
       else {
-        p = createProject(m, t) // 只在内存里：保存（⌘S）时才写 project.json
+        p = createProject(m, tele) // 只在内存里：保存（⌘S）时才写 project.json
       }
       meta.value = m
-      telemetry.value = t
+      telemetry.value = tele
       cursorText.value = loaded.cursorText
       project.value = p
       savedRevision.value = revision.value
@@ -358,7 +359,7 @@ export const useEditorStore = defineStore('editor', () => {
   function save(): Promise<void> {
     const run = async (): Promise<void> => {
       const snap = snapshot()
-      if (!snap) throw new Error('工程尚未加载')
+      if (!snap) throw new Error(t('工程尚未加载'))
       const rev = revision.value
       await window.api.project.save(dir.value, snap)
       savedRevision.value = rev

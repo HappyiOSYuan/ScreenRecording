@@ -1,23 +1,38 @@
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, screen } from 'electron'
-import { APP_NAME } from '@shared/app'
+import { APP_ID, APP_NAME } from '@shared/app'
+import type { UpdateBusy } from '@shared/appWindows'
+import { dialogView, menuVersion } from '@shared/updateUi'
 import { IPC, type AppInfo, type RecorderStateInfo } from '@shared/ipc'
+import { AppWindows } from './appWindows'
 import { log } from './logger'
-import { registerExportIpc } from './export/ipc'
+import { isWritingExport, registerExportIpc } from './export/ipc'
+import { initLang } from './lang'
 import { allowMediaRoot, registerMediaProtocol, registerMediaScheme } from './media/protocol'
+import { initNotifier } from './notify/ipc'
+import type { Notifier } from './notify/Notifier'
 import { resolveRecorderBinary, resolveRecordingsRoot } from './paths'
 import { ProjectStore } from './project/ProjectStore'
 import { registerProjectIpc } from './project/ipc'
 import { recorderBinaryPath } from './recorder/binaryPath'
 import { registerRecorderIpc } from './recorder/ipc'
 import { RecorderService } from './recorder/RecorderService'
+import { initUpdater } from './update/ipc'
+import type { Updater } from './update/Updater'
 import { Windows } from './windows'
 
 const HUD_SHORTCUT = 'CommandOrControl+Shift+2'
 
 // 自定义协议必须在 app ready 之前登记
 registerMediaScheme()
+
+/** 手动检查并等出结果；已经在下载或下载好了就不用查。 */
+async function checkFromMenu(updates: Updater): Promise<void> {
+  await updates.check(false)
+  // 定时检查正在进行时 check() 直接返回：等它结束
+  while (updates.snapshot().state.kind === 'checking') await new Promise((r) => setTimeout(r, 200))
+}
 
 /** 开发/测试用的隐藏窗口：承载 harness 测试页（?harness=compositor|export）。打包版没有。 */
 function createHarnessWindow(): void {
@@ -53,9 +68,13 @@ ipcMain.handle(
   })
 )
 
-registerExportIpc()
+let notifier: Notifier | null = null
+let updater: Updater | null = null
+registerExportIpc(() => notifier)
 
 app.setName(APP_NAME)
+// Windows 通知要求进程的 AppUserModelId 与安装包一致
+if (process.platform === 'win32') app.setAppUserModelId(APP_ID)
 
 void app.whenReady().then(async () => {
   if (process.platform === 'darwin' && !app.isPackaged) {
@@ -64,9 +83,11 @@ void app.whenReady().then(async () => {
   }
   // Windows：去掉默认的「File / Edit」菜单栏（只在 win32；mac 保留系统菜单栏）
   if (process.platform === 'win32') Menu.setApplicationMenu(null)
+  const recordingsRoot = resolveRecordingsRoot(process.env, app.isPackaged, process.platform, app.getPath('videos'))
+  // 必须在建录制目录之前：目录是否已存在用来判断是不是从只有中文的旧版升级
+  initLang(existsSync(recordingsRoot))
   await registerMediaProtocol()
 
-  const recordingsRoot = resolveRecordingsRoot(process.env, app.isPackaged, process.platform, app.getPath('videos'))
   mkdirSync(recordingsRoot, { recursive: true })
   // media:// 默认只放行 ~/Movies/ScreenRecording；Windows 的录制目录在「视频」文件夹里，要显式放行
   if (process.platform === 'win32') await allowMediaRoot(recordingsRoot)
@@ -102,6 +123,34 @@ void app.whenReady().then(async () => {
   const flow = registerRecorderIpc(service, windows, thumbDir)
   registerProjectIpc(store)
 
+  const notify = initNotifier({
+    showHud: () => windows.showHud(true),
+    openUpdate: () => appWindows.openUpdate()
+  })
+  notifier = notify
+  service.on('interrupted', (saved: boolean) => notify.recordingInterrupted(saved))
+  const busy = (): UpdateBusy => (flow.isBusy() ? 'recording' : windows.isExporting() || isWritingExport() ? 'exporting' : null)
+  let newVersion: string | null = null
+  const updates = initUpdater({
+    busy,
+    announce: (version, stage) => notify.newVersion(version, stage),
+    changed: (snapshot) => {
+      newVersion = menuVersion(snapshot.state, newVersion)
+      windows.setNewVersion(newVersion)
+    }
+  })
+  updater = updates
+  const appWindows = new AppWindows({
+    load: (win, view) => windows.loadView(win, view),
+    hasUpdateDialog: () => {
+      const view = dialogView(updates.snapshot().state)
+      return view !== null && view !== 'keep'
+    },
+    quitPending: () => windows.quitNeedsPrompt(),
+    busy
+  })
+  windows.onQuitCancelled(() => updates.cancelInstall())
+
   const stopRecording = (): void => {
     flow.stop().catch((err: unknown) => log.error(`停止录制失败：${String(err)}`))
   }
@@ -110,9 +159,18 @@ void app.whenReady().then(async () => {
     onStartRecording: () => windows.triggerHudStart(),
     onStopRecording: stopRecording,
     onOpenFolder: () => windows.openFolder(recordingsRoot),
-    onQuit: () => app.quit()
+    onQuit: () => app.quit(),
+    onOpenSettings: () => appWindows.openSettings(),
+    onOpenUpdate: () => appWindows.openUpdate(),
+    // 菜单里的「检查更新…」：查到新版本开更新小窗，已是最新或失败开设置窗口看结果
+    onCheckUpdates: () => {
+      checkFromMenu(updates)
+        .then(() => appWindows.openUpdate())
+        .catch((err: unknown) => log.error(`检查更新失败：${String(err)}`))
+    }
   }
   windows.createTray(handlers)
+  windows.createAppMenu()
   windows.createDockMenu(handlers)
 
   // 备用入口：⌘⇧2 显示/隐藏控制条；录制中按下 = 停止录制。被占用时只写日志
@@ -132,6 +190,9 @@ void app.whenReady().then(async () => {
   if (!app.isPackaged) createHarnessWindow()
   windows.showHud()
 
+  // 开发版测试用：e2e 经它注入更新状态、读菜单内容、模拟点击
+  if (!app.isPackaged) Object.assign(globalThis, { __testApp: { updater: updates, windows, appWindows, handlers, notifier: notify } })
+
   log.info(`ready: ${APP_NAME} ${app.getVersion()} electron ${process.versions.electron}`)
   app.on('activate', () => windows.showHud(true))
 }).catch((err: unknown) => {
@@ -143,7 +204,10 @@ void app.whenReady().then(async () => {
 let recorderService: RecorderService | null = null
 app.on('will-quit', () => {
   globalShortcut.unregisterAll()
+  // 先判断装不装（录制中不装），结束录制子进程之后再启动替换
+  const install = updater?.willQuit()
   recorderService?.killNow()
+  install?.()
 })
 // 关闭所有窗口不退出：菜单栏常驻
 app.on('window-all-closed', () => undefined)

@@ -1,4 +1,5 @@
 // 导出输出文件的写入：渲染进程里的编码器按 position 把字节写进来（MP4 封装会回头改文件头）。
+import { t } from '@shared/i18n/core'
 import { open, unlink, type FileHandle } from 'node:fs/promises'
 import { delimiter, isAbsolute, join, resolve, sep } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
@@ -14,6 +15,16 @@ const files = new Map<number, OutputFile>()
 let nextId = 1
 /** 最近一次 export:chooseOutput 返回的路径：export:open 只接受它（用户在保存对话框里选的位置） */
 let approvedPath: string | null = null
+
+/** export:open 实际打开过的输出路径 → 发起导出的页面。结果上报只认这里面的路径，每次打开只能报一次 */
+const opened = new Map<string, number>()
+
+/** 是否有导出正在写文件 */
+export const isWritingExport = (): boolean => files.size > 0
+
+export interface ExportReportTarget {
+  exportFinished(r: { path: string; ok: boolean; cancelled: boolean; foreground: boolean; focusEditor: () => void }): void
+}
 
 /**
  * 开发版测试用（未打包才生效）：
@@ -36,11 +47,11 @@ function isApproved(path: string): boolean {
 
 function take(id: number): OutputFile {
   const f = files.get(id)
-  if (!f) throw new Error(`export: 未知的输出 id ${id}`)
+  if (!f) throw new Error(t('export: 未知的输出 id {id}', { id }))
   return f
 }
 
-export function registerExportIpc(): void {
+export function registerExportIpc(report: () => ExportReportTarget | null): void {
   ipcMain.handle(IPC.exportChooseOutput, async (e, defaultName: string): Promise<string | null> => {
     const dir = devOnly('SCREENRECORDING_EXPORT_DIR')
     if (dir) {
@@ -55,14 +66,15 @@ export function registerExportIpc(): void {
     return approvedPath
   })
 
-  ipcMain.handle(IPC.exportOpen, async (_e, path: string): Promise<number> => {
+  ipcMain.handle(IPC.exportOpen, async (e, path: string): Promise<number> => {
     if (typeof path !== 'string' || !isAbsolute(path) || !path.toLowerCase().endsWith('.mp4')) {
-      throw new Error('export: 输出路径必须是 .mp4 绝对路径')
+      throw new Error(t('export: 输出路径必须是 .mp4 绝对路径'))
     }
-    if (!isApproved(path)) throw new Error('export: 输出路径不是用户选定的位置')
+    if (!isApproved(path)) throw new Error(t('export: 输出路径不是用户选定的位置'))
     const handle = await open(path, 'w')
     const id = nextId++
     files.set(id, { path, handle })
+    opened.set(path, e.sender.id)
     return id
   })
 
@@ -90,5 +102,24 @@ export function registerExportIpc(): void {
 
   ipcMain.handle(IPC.exportReveal, (_e, path: string): void => {
     shell.showItemInFolder(path)
+  })
+
+  ipcMain.handle(IPC.exportReport, (e, path: string, ok: boolean): void => {
+    if (opened.get(path) !== e.sender.id) return
+    opened.delete(path)
+    const win = BrowserWindow.fromWebContents(e.sender)
+    report()?.exportFinished({
+      path,
+      ok: ok === true,
+      cancelled: false,
+      foreground: !!win && win.isVisible() && !win.isMinimized() && win.isFocused(),
+      focusEditor: () => {
+        if (!win || win.isDestroyed()) return
+        if (win.isMinimized()) win.restore()
+        app.focus({ steal: true })
+        win.show()
+        win.focus()
+      }
+    })
   })
 }

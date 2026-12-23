@@ -402,3 +402,40 @@ describe('异常', () => {
     expect(states).toEqual(['starting', 'recording', 'stopping', 'idle'])
   })
 })
+
+describe('interrupted 事件', () => {
+  const watch = (s: RecorderService): boolean[] => {
+    const seen: boolean[] = []
+    s.on('interrupted', (saved: boolean) => seen.push(saved))
+    return seen
+  }
+  const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 900))
+
+  it('已开始的录制意外结束时发出', async () => {
+    const svc = make('crash')
+    const seen = watch(svc)
+    await svc.start(display)
+    await settle()
+    expect(seen).toEqual([false])
+  })
+
+  it('正常停止、没能开始、应用退出时结束：不发', async () => {
+    const normal = make('normal')
+    const a = watch(normal)
+    await normal.start(display)
+    await normal.stop()
+
+    const failing = make('start-fail')
+    const b = watch(failing)
+    await expect(failing.start(display)).rejects.toThrow()
+
+    const quitting = make('stop-hang')
+    const c = watch(quitting)
+    await quitting.start(display)
+    quitting.killNow()
+    await settle()
+
+    expect([a, b, c]).toEqual([[], [], []])
+    expect(quitting.state).toBe('error')
+  })
+})

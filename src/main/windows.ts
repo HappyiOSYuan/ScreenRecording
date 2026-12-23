@@ -1,5 +1,6 @@
 // 窗口与菜单栏：HUD 控制条、倒计时、编辑器、权限引导，以及 Tray。
 // 这里只管窗口本身的创建与管理；录制流程在 recorder/ipc.ts。
+import { onLangChange, t } from '@shared/i18n/core'
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, nativeTheme, screen, shell, Tray } from 'electron'
 import { APP_NAME } from '@shared/app'
@@ -29,6 +30,7 @@ import {
   type VerticalAnchor
 } from './hudPlacement'
 import { allowMediaRoot } from './media/protocol'
+import { appMenuTemplate, dockTemplate, trayTemplate, type TrayMenuActions } from './menus'
 
 /**
  * Windows 上让窗口不被录进画面（只用于 HUD 和倒计时；编辑器、权限窗口不设，否则用户截图/共享屏幕时它们会变黑。WGC 没有按进程排除，靠窗口的内容保护）。
@@ -48,7 +50,7 @@ function setHudBounds(win: BrowserWindow, r: Electron.Rectangle): void {
   if (process.platform === 'win32' && screen.getDisplayMatching(r).scaleFactor !== from) win.setBounds(r)
 }
 
-export type ViewName = 'hud' | 'countdown' | 'editor' | 'permissions'
+export type ViewName = 'hud' | 'countdown' | 'editor' | 'permissions' | 'settings' | 'update'
 
 // 控制条窗口 = 内容 + 阴影留白（HUD_PAD，见 hudPlacement.ts）。内容尺寸由渲染进程报告。
 const HUD_INITIAL = { width: 676, height: 52 } // 录制前横排长条（方向一）
@@ -62,7 +64,12 @@ export interface TrayHandlers {
   onStopRecording(): void
   onOpenFolder(): void
   onQuit(): void
+  onOpenSettings(): void
+  onOpenUpdate(): void
+  onCheckUpdates(): void
 }
+
+type DockHandlers = Pick<TrayHandlers, 'onStartRecording' | 'onOpenFolder' | 'onOpenSettings'>
 
 export interface WindowsOptions {
   /** 打开编辑器前放行该录制目录（media:// 与工程读写） */
@@ -120,6 +127,7 @@ export class Windows {
 
   constructor(private readonly options: WindowsOptions) {
     this.closeGuard = new EditorCloseGuard(options.recordingsRoot)
+    onLangChange(() => this.relocalize())
     ipcMain.handle(IPC.hudLayout, (_e, layout: HudLayout): HudPlacement => this.applyHudLayout(layout))
     ipcMain.handle(IPC.hudHide, (): void => {
       // 倒计时期间 Esc = 取消倒计时，长条留在原位；录制中不收起
@@ -152,7 +160,7 @@ export class Windows {
     }
   }
 
-  private loadView(win: BrowserWindow, view: ViewName, params: Record<string, string> = {}): Promise<void> {
+  loadView(win: BrowserWindow, view: ViewName, params: Record<string, string> = {}): Promise<void> {
     const query = { view, ...params }
     const devUrl = process.env['ELECTRON_RENDERER_URL']
     if (devUrl) {
@@ -569,10 +577,25 @@ export class Windows {
       if (!win.isDestroyed()) win.close()
       if (this.countdownWin === win) this.countdownWin = null
     }
-    if (this.countdownCancelled) throw new Error('倒计时已取消')
+    if (this.countdownCancelled) throw new Error(t('倒计时已取消'))
   }
 
   // ---- 编辑器 ----
+
+  /** 有编辑器正在导出 */
+  isExporting(): boolean {
+    return this.closeGuard.isExporting()
+  }
+
+  /** 正在退出且编辑器还要询问是否保存 */
+  quitNeedsPrompt(): boolean {
+    return this.closeGuard.quitNeedsPrompt()
+  }
+
+  /** 关闭询问里用户选择留下：退出作废 */
+  onQuitCancelled(cb: () => void): void {
+    this.closeGuard.onStay = cb
+  }
 
   /** App 开始退出：编辑器关闭询问处理完后继续退出 */
   setQuitting(on: boolean): void {
@@ -620,7 +643,7 @@ export class Windows {
       minimizable: false,
       maximizable: false,
       fullscreenable: false,
-      title: '权限引导', // handoff 画板 17/18 的标题栏文字
+      title: t('权限引导'), // handoff 画板 17/18 的标题栏文字
       backgroundColor: nativeTheme.shouldUseDarkColors ? '#161B24' : '#FFFFFF',
       webPreferences: this.webPreferences()
     })
@@ -635,47 +658,114 @@ export class Windows {
 
   // ---- 菜单栏 ----
 
-  createTray(handlers: TrayHandlers): void {
+  private trayIcon(update: boolean): Electron.NativeImage {
     const dir = app.isPackaged ? join(process.resourcesPath, 'tray') : join(app.getAppPath(), 'resources', 'tray')
-    // mac：单色 template 图标（随菜单栏明暗着色）；Windows：彩色图标（trayWin.png 16px + trayWin@2x.png 32px）
-    const icon = nativeImage.createFromPath(join(dir, process.platform === 'win32' ? 'trayWin.png' : 'trayTemplate.png'))
-    if (process.platform !== 'win32') icon.setTemplateImage(true)
-    const tray = new Tray(icon)
+    // mac：单色 template 图标（随菜单栏明暗着色）；Windows：彩色图标。带圆点的一套表示有新版本
+    const win = process.platform === 'win32'
+    const file = win
+      ? update
+        ? nativeTheme.shouldUseDarkColors
+          ? 'trayWinUpdateDark.png'
+          : 'trayWinUpdate.png'
+        : 'trayWin.png'
+      : update
+        ? 'trayUpdateTemplate.png'
+        : 'trayTemplate.png'
+    const icon = nativeImage.createFromPath(join(dir, file))
+    if (!win) icon.setTemplateImage(true)
+    return icon
+  }
+
+  createTray(handlers: TrayHandlers): void {
+    const tray = new Tray(this.trayIcon(false))
     tray.setToolTip(APP_NAME)
     tray.on('click', () => handlers.onToggleHud())
     this.tray = tray
     this.trayHandlers = handlers
+    nativeTheme.on('updated', () => {
+      if (process.platform === 'win32' && this.newVersion) this.tray?.setImage(this.trayIcon(true))
+    })
     this.updateTray(null)
   }
 
   private trayHandlers: TrayHandlers | null = null
+  private trayInfo: RecorderStateInfo | null = null
+  private newVersion: string | null = null
+  private dockHandlers: DockHandlers | null = null
+  /** 当前菜单栏菜单的内容（系统不提供读回，测试用） */
+  trayLabels: string[] = []
+  /** 当前图标是否带圆点 */
+  trayHasDot = false
 
-  /** 录制状态变化时重建右键菜单（「开始录制」与「停止录制」互换）。 */
+  private menuActions(h: TrayHandlers): TrayMenuActions {
+    return {
+      startRecording: () => h.onStartRecording(),
+      stopRecording: () => h.onStopRecording(),
+      openFolder: () => h.onOpenFolder(),
+      openUpdate: () => h.onOpenUpdate(),
+      openSettings: () => h.onOpenSettings(),
+      checkUpdates: () => h.onCheckUpdates(),
+      quit: () => h.onQuit()
+    }
+  }
+
+  /** 切换语言：菜单栏、应用菜单、Dock 菜单、窗口标题立即换（页面里的文字由渲染进程自己更新）。 */
+  private relocalize(): void {
+    this.updateTray(this.trayInfo)
+    this.createAppMenu()
+    if (this.dockHandlers) this.createDockMenu(this.dockHandlers)
+    if (this.permissionsWin && !this.permissionsWin.isDestroyed()) this.permissionsWin.setTitle(t('权限引导'))
+  }
+
+  /** 有可下载 / 已下载的新版本（null = 没有）：菜单里加一项，图标加圆点。 */
+  setNewVersion(version: string | null): void {
+    if (version === this.newVersion) return
+    this.newVersion = version
+    this.trayHasDot = version !== null
+    this.tray?.setImage(this.trayIcon(this.trayHasDot))
+    this.updateTray(this.trayInfo)
+  }
+
+  /** 录制状态或新版本变化时重建右键菜单。 */
   updateTray(info: RecorderStateInfo | null): void {
+    this.trayInfo = info
     const h = this.trayHandlers
     if (!this.tray || !h) return
-    const recording = info?.state === 'recording'
-    const busy = info?.state === 'starting' || info?.state === 'stopping'
-    const menu = Menu.buildFromTemplate([
-      recording
-        ? { label: '停止录制', click: () => h.onStopRecording() }
-        : { label: '开始录制', enabled: !busy, click: () => h.onStartRecording() },
-      { label: '打开录制文件夹', click: () => h.onOpenFolder() },
-      { type: 'separator' },
-      { label: `退出 ${APP_NAME}`, click: () => h.onQuit() }
-    ])
+    const template = trayTemplate(
+      {
+        platform: process.platform,
+        appName: APP_NAME,
+        recording: info?.state === 'recording',
+        busy: info?.state === 'starting' || info?.state === 'stopping',
+        newVersion: this.newVersion
+      },
+      this.menuActions(h)
+    )
+    this.trayLabels = template.filter((i) => i.type !== 'separator').map((i) => i.label ?? '')
+    const menu = Menu.buildFromTemplate(template)
     this.tray.removeAllListeners('right-click')
     this.tray.on('right-click', () => this.tray?.popUpContextMenu(menu))
   }
 
+  /** mac 顶部应用菜单；Windows 没有菜单栏。 */
+  createAppMenu(): void {
+    const h = this.trayHandlers
+    if (process.platform !== 'darwin' || !h) return
+    Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(APP_NAME, this.menuActions(h))))
+  }
+
   /** Dock 图标右键菜单（菜单栏图标被挤掉时的备用入口）。 */
-  createDockMenu(handlers: Pick<TrayHandlers, 'onStartRecording' | 'onOpenFolder'>): void {
+  createDockMenu(handlers: DockHandlers): void {
     if (process.platform !== 'darwin') return
+    this.dockHandlers = handlers
     app.dock?.setMenu(
-      Menu.buildFromTemplate([
-        { label: '开始录制', click: () => handlers.onStartRecording() },
-        { label: '打开录制文件夹', click: () => handlers.onOpenFolder() }
-      ])
+      Menu.buildFromTemplate(
+        dockTemplate({
+          startRecording: () => handlers.onStartRecording(),
+          openFolder: () => handlers.onOpenFolder(),
+          openSettings: () => handlers.onOpenSettings()
+        })
+      )
     )
   }
 

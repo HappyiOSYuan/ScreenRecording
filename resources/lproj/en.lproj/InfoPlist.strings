@@ -1,0 +1,2 @@
+NSMicrophoneUsageDescription = "Records your microphone while you record the screen.";
+NSScreenCaptureUsageDescription = "Records what is on your screen.";

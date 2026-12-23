@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // 播放条：圆形主色播放/暂停钮 + 当前时间 / 总时长（相对裁剪起点）。
+import { t } from '../../i18n'
 import { computed } from 'vue'
 import { formatClock } from '../../editor/playback'
 import { useEditorStore } from '../../stores/editor'
@@ -17,7 +18,7 @@ const total = computed(() => formatClock(store.trimDuration))
       id="play-btn"
       type="button"
       :class="['play-btn', { small: compact }]"
-      :aria-label="store.playing ? '暂停' : '播放'"
+      :aria-label="store.playing ? t('暂停') : t('播放')"
       @click="store.toggle()"
     >
       <UiIcon :name="store.playing ? 'pause' : 'play'" :size="13" />

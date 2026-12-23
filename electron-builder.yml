@@ -1,6 +1,11 @@
 appId: dev.local.screenrecording
 productName: ScreenRecording
 afterPack: scripts/after-pack.mjs
+# 只为生成 latest-mac.yml / latest.yml 和包内的 app-update.yml；打包命令一律带 --publish never，不自动上传
+publish:
+  provider: github
+  owner: HappyiOSYuan
+  repo: ScreenRecording
 directories:
   output: dist
 files:
@@ -16,10 +21,16 @@ mac:
   extraResources:
     - from: resources/bin/sck-recorder
       to: bin/sck-recorder
+    # 系统权限说明的中英两份（en.lproj / zh-Hans.lproj 的 InfoPlist.strings），覆盖 extendInfo 里的默认文字；签名前放入
+    - from: resources/lproj
+      to: .
   target:
     - target: dir
       arch: [arm64, x64]
     - target: dmg
+      arch: [arm64, x64]
+    # 应用内更新下载的就是 zip
+    - target: zip
       arch: [arm64, x64]
   artifactName: ${productName}-${version}-${arch}.${ext}
   icon: build/icon.icns

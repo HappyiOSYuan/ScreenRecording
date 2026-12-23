@@ -31,6 +31,8 @@
   --danger-text: #be123c;
   --success-bg: #dcfce7;
   --success-text: #166534;
+  --success-border: #bbf7d0;
+  --warning-border: #fde68a;
   --warning-bg: #fef3c7;
   --warning-text: #92400e;
   --disabled-bg: #e2e8f0;
@@ -80,6 +82,8 @@
     --danger-text: #fda4af;
     --success-bg: #14532d; /* handoff 未给深色值：推导 */
     --success-text: #bbf7d0;
+    --success-border: #166534;
+    --warning-border: #713f12;
     --warning-bg: #422006;
     --warning-text: #fcd34d;
     --disabled-bg: #232b3a;

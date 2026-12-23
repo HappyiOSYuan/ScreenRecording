@@ -1,6 +1,7 @@
 // 导出主流程：录制文件夹 + 工程设置 → 成片 MP4。
 // 与预览共用 src/core（镜头 / 光标 / 涟漪）和 compositor，不另写一套画法。
 // 取帧按时间戳：输出时刻 t 取「时间戳 ≤ t 的最后一帧」，源是可变帧率。
+import { t } from '../i18n'
 import {
   ALL_FORMATS,
   AudioSampleSource,
@@ -54,7 +55,7 @@ export function mediaUrl(absPath: string): string {
 }
 
 function abortError(): DOMException {
-  return new DOMException('导出已取消', 'AbortError')
+  return new DOMException(t('导出已取消'), 'AbortError')
 }
 
 /** 渲染进程里的 path.join（只用于「录制目录 + 文件名」）。 */
@@ -115,9 +116,9 @@ export async function exportVideo(opts: ExportOptions): Promise<ExportResult> {
 
   try {
     const videoTrack = await input.getPrimaryVideoTrack()
-    if (!videoTrack) throw new Error('录制文件里没有视频轨')
+    if (!videoTrack) throw new Error(t('录制文件里没有视频轨'))
     // 编解码器不可用时必须明确失败，不能让编码器/解码器卡住导致界面一直停在「导出中」
-    if (!(await videoTrack.canDecode())) throw new Error('此电脑无法解码录制文件的视频（缺少 H.264 解码器）')
+    if (!(await videoTrack.canDecode())) throw new Error(t('此电脑无法解码录制文件的视频（缺少 H.264 解码器）'))
     const audioTracks = (await input.getAudioTracks()).slice(0, 2)
     const sink = new VideoSampleSink(videoTrack)
 
@@ -147,7 +148,7 @@ export async function exportVideo(opts: ExportOptions): Promise<ExportResult> {
       ? 'prefer-hardware'
       : 'no-preference'
     if (hw === 'no-preference' && !(await canEncodeVideo('avc', { width: out.w, height: out.h, bitrate }))) {
-      throw new Error('此电脑不支持 H.264 视频编码（没有可用的硬件或软件编码器），无法导出')
+      throw new Error(t('此电脑不支持 H.264 视频编码（没有可用的硬件或软件编码器），无法导出'))
     }
     const videoSource = new CanvasSource(canvas, {
       codec: 'avc',
@@ -160,7 +161,7 @@ export async function exportVideo(opts: ExportOptions): Promise<ExportResult> {
     let audioSource: AudioSampleSource | null = null
     if (audioTracks.length > 0) {
       if (!(await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: AUDIO_SAMPLE_RATE, bitrate: AUDIO_BITRATE }))) {
-        throw new Error('此环境不支持 AAC 编码')
+        throw new Error(t('此环境不支持 AAC 编码'))
       }
       audioSource = new AudioSampleSource({ codec: 'aac', bitrate: AUDIO_BITRATE })
       output.addAudioTrack(audioSource)
@@ -195,17 +196,17 @@ export async function exportVideo(opts: ExportOptions): Promise<ExportResult> {
             break
           }
         }
-        if (!s) throw new Error('取不到源画面')
-        const t = trim.start + i / fps
+        if (!s) throw new Error(t('取不到源画面'))
+        const time = trim.start + i / fps
         const frame = s.toVideoFrame()
         try {
-          const cam = sampleCamera(cameraTrack, t)
-          const cur = sampleCursor(cursorTrack, t)
+          const cam = sampleCamera(cameraTrack, time)
+          const cur = sampleCursor(cursorTrack, time)
           compositor!.render({
             source: frame,
             camera: cam,
             cursor: telemetry.samples.length > 0 ? cur : null,
-            ripples: activeRipples(telemetry.clicks, t)
+            ripples: activeRipples(telemetry.clicks, time)
           })
         } finally {
           frame.close()

@@ -1,4 +1,5 @@
 // 关闭编辑器窗口时的决策与文案（纯函数，便于单测）。
+import { t } from '../../shared/i18n/core'
 import { realpath } from 'node:fs/promises'
 import { sep } from 'node:path'
 
@@ -39,18 +40,17 @@ export interface PromptText {
 
 export function promptFor(kind: 'new' | 'dirty', name: string, platform: string): PromptText {
   if (kind === 'new') {
-    const bin = platform === 'win32' ? '回收站' : '废纸篓'
     return {
-      message: '要保存这段录制吗？',
-      detail: `如果不保存，录制文件将移到${bin}。`,
-      buttons: ['保存', '删除录制', '取消'],
+      message: t('要保存这段录制吗？'),
+      detail: platform === 'win32' ? t('如果不保存，录制文件将移到回收站。') : t('如果不保存，录制文件将移到废纸篓。'),
+      buttons: [t('保存'), t('删除录制'), t('取消')],
       choices: ['save', 'delete', 'cancel']
     }
   }
   return {
-    message: `要保存对“${name}”的更改吗？`,
-    detail: '如果不保存，你的更改将丢失。',
-    buttons: ['保存', '不保存', '取消'],
+    message: t('要保存对“{name}”的更改吗？', { name }),
+    detail: t('如果不保存，你的更改将丢失。'),
+    buttons: [t('保存'), t('不保存'), t('取消')],
     choices: ['save', 'discard', 'cancel']
   }
 }

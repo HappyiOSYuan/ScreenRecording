@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 导出弹窗（handoff §3.9，画板 13–16）：同一个弹窗原位流转 选择规格 → 导出中 → 完成 / 失败。
 // 导出期间弹窗外是遮罩（编辑器不可操作）；关闭窗口会被拦下并在弹窗里提示。
+import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { formatClock } from '../../editor/playback'
 import { loadWallpaperDataUrl } from '../../editor/wallpaper'
@@ -17,13 +18,16 @@ const busy = defineModel<boolean>('busy', { default: false })
 
 type Phase = 'choose' | 'running' | 'done' | 'failed'
 const store = useEditorStore()
+const isWin = window.api.platform === 'win32'
 
 const phase = ref<Phase>('choose')
 const preset = ref<ExportPreset>('1080p')
 const outputPath = ref('')
 const progress = ref({ frame: 0, total: 0 })
 const elapsedMs = ref(0)
-const errorText = ref('')
+/** 存原始错误，文字随当前语言生成 */
+const failure = ref<unknown>(null)
+const errorText = computed(() => (failure.value === null ? '' : describeError(failure.value)))
 const result = ref<ExportResult | null>(null)
 const closeNotice = ref(false)
 const root = ref<HTMLElement | null>(null)
@@ -31,7 +35,7 @@ const root = ref<HTMLElement | null>(null)
 let abort: AbortController | null = null
 let timer = 0
 
-const folderName = computed(() => store.dir.split('/').filter(Boolean).pop() ?? '录制')
+const folderName = computed(() => store.dir.split('/').filter(Boolean).pop() ?? t('录制'))
 const defaultName = computed(() => `${folderName.value}.mp4`)
 const fileName = computed(() => (outputPath.value ? (outputPath.value.split('/').pop() ?? defaultName.value) : defaultName.value))
 const size = (p: ExportPreset): { w: number; h: number } => outputSize(p, store.frameW, store.frameH)
@@ -41,7 +45,7 @@ const percent = computed(() =>
   progress.value.total > 0 ? Math.min(100, Math.floor((progress.value.frame / progress.value.total) * 100)) : 0
 )
 const framesText = computed(
-  () => `${progress.value.frame.toLocaleString('en-US')} / ${progress.value.total.toLocaleString('en-US')} 帧`
+  () => t('{done} / {total} 帧', { done: progress.value.frame.toLocaleString('en-US'), total: progress.value.total.toLocaleString('en-US') })
 )
 /** 已用时间 mm:ss */
 const elapsedText = computed(() => {
@@ -51,9 +55,9 @@ const elapsedText = computed(() => {
 
 function describeError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err)
-  if (/ENOSPC|no space left/i.test(raw)) return '导出失败：磁盘空间不足'
+  if (/ENOSPC|no space left/i.test(raw)) return t('导出失败：磁盘空间不足')
   const cleaned = raw.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-  return `导出失败：${cleaned}`
+  return t('导出失败：{reason}', { reason: cleaned })
 }
 
 function stopTimer(): void {
@@ -70,7 +74,7 @@ async function run(path: string): Promise<void> {
   busy.value = true
   progress.value = { frame: 0, total: 0 }
   elapsedMs.value = 0
-  errorText.value = ''
+  failure.value = null
   closeNotice.value = false
   const t0 = performance.now()
   stopTimer()
@@ -101,12 +105,14 @@ async function run(path: string): Promise<void> {
     result.value = r
     phase.value = 'done'
     store.markExported()
+    void window.api.export.report(path, true)
   } catch (err) {
     if (ac.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
       phase.value = 'choose'
     } else {
-      errorText.value = describeError(err)
+      failure.value = err
       phase.value = 'failed'
+      void window.api.export.report(path, false)
     }
   } finally {
     stopTimer()
@@ -154,7 +160,7 @@ watch(
     if (!open) return
     phase.value = 'choose'
     outputPath.value = ''
-    errorText.value = ''
+    failure.value = null
     result.value = null
     closeNotice.value = false
     preset.value = store.project?.export.preset ?? '1080p'
@@ -211,7 +217,7 @@ onBeforeUnmount(() => {
         class="modal"
         role="dialog"
         aria-modal="true"
-        :aria-label="phase === 'running' ? '正在导出' : '导出视频'"
+        :aria-label="phase === 'running' ? t('正在导出') : t('导出视频')"
         tabindex="-1"
         data-testid="export-dialog"
         :data-phase="phase"
@@ -219,8 +225,8 @@ onBeforeUnmount(() => {
         <!-- 13 选择规格 -->
         <template v-if="phase === 'choose'">
           <div class="hd">
-            <h3>导出视频</h3>
-            <button type="button" class="x" aria-label="关闭" data-testid="export-close" @click="close">
+            <h3>{{ t('导出视频') }}</h3>
+            <button type="button" class="x" :aria-label="t('关闭')" data-testid="export-close" @click="close">
               <UiIcon name="x" :size="16" />
             </button>
           </div>
@@ -228,11 +234,11 @@ onBeforeUnmount(() => {
             <span class="ellipsis">{{ defaultName }}</span>
             <span class="mono sec">{{ trimText }}</span>
           </div>
-          <div class="opts" role="radiogroup" aria-label="导出规格">
+          <div class="opts" role="radiogroup" :aria-label="t('导出规格')">
             <button
               v-for="o in [
                 { id: '1080p' as const, name: '1080p' },
-                { id: 'source' as const, name: '原始分辨率' }
+                { id: 'source' as const, name: t('原始分辨率') }
               ]"
               :key="o.id"
               type="button"
@@ -250,10 +256,10 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <div class="footer">
-            <UiButton data-testid="export-cancel-choose" @click="close">取消</UiButton>
+            <UiButton data-testid="export-cancel-choose" @click="close">{{ t('取消') }}</UiButton>
             <UiButton variant="primary" data-primary data-testid="export-start" @click="start">
               <UiIcon name="download" :size="14" />
-              <span>开始导出</span>
+              <span>{{ t('开始导出') }}</span>
             </UiButton>
           </div>
         </template>
@@ -261,7 +267,7 @@ onBeforeUnmount(() => {
         <!-- 14 导出中 -->
         <template v-else-if="phase === 'running'">
           <div class="hd">
-            <h3>正在导出</h3>
+            <h3>{{ t('正在导出') }}</h3>
             <span class="pct mono" data-testid="export-percent">{{ percent }}%</span>
           </div>
           <div class="file-bar">
@@ -274,12 +280,12 @@ onBeforeUnmount(() => {
             </div>
             <div class="meta mono">
               <span data-testid="export-frames">{{ framesText }}</span>
-              <span data-testid="export-elapsed">已用 {{ elapsedText }}</span>
+              <span data-testid="export-elapsed">{{ t('已用 {time}', { time: elapsedText }) }}</span>
             </div>
           </div>
-          <p v-if="closeNotice" class="notice" data-testid="export-close-notice">正在导出，请先取消导出再关闭窗口。</p>
+          <p v-if="closeNotice" class="notice" data-testid="export-close-notice">{{ t('正在导出，请先取消导出再关闭窗口。') }}</p>
           <div class="footer">
-            <UiButton data-primary data-testid="export-cancel" @click="cancelExport">取消</UiButton>
+            <UiButton data-primary data-testid="export-cancel" @click="cancelExport">{{ t('取消') }}</UiButton>
           </div>
         </template>
 
@@ -288,19 +294,19 @@ onBeforeUnmount(() => {
           <div class="done-hd">
             <span class="badge success"><UiIcon name="check" :size="18" /></span>
             <div>
-              <div class="done-title">导出完成</div>
+              <div class="done-title">{{ t('导出完成') }}</div>
               <div class="done-file ellipsis">{{ fileName }}</div>
             </div>
           </div>
           <div class="file-bar">
-            <span class="sec">输出尺寸</span>
+            <span class="sec">{{ t('输出尺寸') }}</span>
             <span class="mono" data-testid="export-size">{{ sizeText(preset) }}</span>
           </div>
           <div class="footer">
-            <UiButton data-testid="export-finish" @click="close">完成</UiButton>
+            <UiButton data-testid="export-finish" @click="close">{{ t('完成') }}</UiButton>
             <UiButton variant="primary" data-primary data-testid="export-reveal" @click="reveal">
               <UiIcon name="folder-open" :size="14" />
-              <span>在 Finder 中显示</span>
+              <span>{{ isWin ? t('在资源管理器中显示') : t('在 Finder 中显示') }}</span>
             </UiButton>
           </div>
         </template>
@@ -310,16 +316,16 @@ onBeforeUnmount(() => {
           <div class="hd">
             <div class="fail-title">
               <span class="badge danger"><UiIcon name="circle-alert" :size="18" /></span>
-              <h3>导出失败</h3>
+              <h3>{{ t('导出失败') }}</h3>
             </div>
-            <button type="button" class="x" aria-label="关闭" data-testid="export-close" @click="close">
+            <button type="button" class="x" :aria-label="t('关闭')" data-testid="export-close" @click="close">
               <UiIcon name="x" :size="16" />
             </button>
           </div>
           <p class="error" data-testid="export-error">{{ errorText }}</p>
           <div class="footer">
-            <UiButton data-testid="export-cancel-failed" @click="close">取消</UiButton>
-            <UiButton variant="primary" data-primary data-testid="export-retry" @click="retry">重试</UiButton>
+            <UiButton data-testid="export-cancel-failed" @click="close">{{ t('取消') }}</UiButton>
+            <UiButton variant="primary" data-primary data-testid="export-retry" @click="retry">{{ t('重试') }}</UiButton>
           </div>
         </template>
       </div>

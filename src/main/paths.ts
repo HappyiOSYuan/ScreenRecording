@@ -1,4 +1,5 @@
 // 路径与目录命名：纯 Node，不依赖 electron（便于单测）。
+import { t } from '../shared/i18n/core'
 import { mkdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -50,5 +51,5 @@ export async function createSessionDir(root: string, now: Date = new Date()): Pr
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
     }
   }
-  throw new Error('无法创建会话目录：重名过多')
+  throw new Error(t('无法创建会话目录：重名过多'))
 }

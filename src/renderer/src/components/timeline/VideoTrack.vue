@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 视频裁剪轨（handoff §3.4 / §3.7）：有效区间 + 两端手柄，区间外是暗区。
 // 拖动手柄时只改本地 draft，并通知预览跳到当前裁剪点；松手才 emit('commit')。
+import { t } from '../../i18n'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { formatClock } from '../../editor/playback'
 import { MIN_TRIM_SECONDS } from '../../stores/editor'
@@ -102,7 +103,7 @@ const endNow = computed(() => formatClock(shown.value.end))
 
 <template>
   <div class="tl-track-row video-track" data-testid="video-track">
-    <div class="tl-track-label"><UiIcon name="scissors" :size="13" /><span>视频</span></div>
+    <div class="tl-track-label"><UiIcon name="scissors" :size="13" /><span>{{ t('视频') }}</span></div>
     <div class="lane" @pointerdown.self="emit('scrub', $event)">
       <div ref="plane" class="plane" @pointerdown.self="emit('scrub', $event)">
         <div class="dim dim-l" :style="{ width: `${leftDim}px` }" />
@@ -117,7 +118,7 @@ const endNow = computed(() => formatClock(shown.value.end))
             class="handle"
             role="slider"
             tabindex="0"
-            aria-label="裁剪起点"
+            :aria-label="t('裁剪起点')"
             :aria-valuetext="startNow"
             data-testid="trim-handle-start"
             @pointerdown="onHandleDown($event, 'start')"
@@ -130,7 +131,7 @@ const endNow = computed(() => formatClock(shown.value.end))
             class="handle"
             role="slider"
             tabindex="0"
-            aria-label="裁剪终点"
+            :aria-label="t('裁剪终点')"
             :aria-valuetext="endNow"
             data-testid="trim-handle-end"
             @pointerdown="onHandleDown($event, 'end')"
