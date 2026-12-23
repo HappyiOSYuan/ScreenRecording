@@ -88,8 +88,10 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
     private var micIn: AVAssetWriterInput?
     private var firstPTS: CMTime?
     private var frames = 0, droppedBackpressure = 0, notReady = 0
+    private var dropRuns = DropRuns()
     private var statusCounts: [Int: Int] = [:]
     private var sysSamples = 0, micSamples = 0, audioDroppedEarly = 0
+    private var sysDropped = 0, micDropped = 0      // samples lost after the first frame
     private var firstAudioPTS: [String: Double] = [:]
 
     // Cursor telemetry
@@ -256,10 +258,17 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
             writer.startSession(atSourceTime: sb.presentationTimeStamp)
         }
         if vIn.isReadyForMoreMediaData, writer.status == .writing {
-            if vIn.append(sb) { frames += 1; lastVideoPTS = sb.presentationTimeStamp.seconds; lastVideoSample = sb } else { droppedBackpressure += 1 }
+            if vIn.append(sb) { frames += 1; lastVideoPTS = sb.presentationTimeStamp.seconds; lastVideoSample = sb } else { dropFrame(sb, .appendFailed) }
         } else {
-            droppedBackpressure += 1
+            dropFrame(sb, writer.status == .writing ? .notReady : .writerStatus)
         }
+    }
+
+    private func dropFrame(_ sb: CMSampleBuffer, _ reason: DropRuns.Reason) {
+        droppedBackpressure += 1
+        guard let first = firstPTS else { return }
+        let t = sb.presentationTimeStamp.seconds - first.seconds
+        if dropRuns.add(t, reason) { log(String(format: "warning: dropping video frames at t=%.2fs (%@)", t, reason.rawValue)) }
     }
 
     private func handleAudio(_ sb: CMSampleBuffer, input: AVAssetWriterInput?, isSystem: Bool) {
@@ -269,9 +278,10 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         guard sb.presentationTimeStamp >= first else { audioDroppedEarly += 1; return }
         let key = isSystem ? "system" : "mic"
         if firstAudioPTS[key] == nil { firstAudioPTS[key] = sb.presentationTimeStamp.seconds }
-        guard input.isReadyForMoreMediaData, writer.status == .writing else { return }
-        if input.append(sb) {
+        if input.isReadyForMoreMediaData, writer.status == .writing, input.append(sb) {
             if isSystem { sysSamples += sb.numSamples } else { micSamples += sb.numSamples }
+        } else {
+            if isSystem { sysDropped += sb.numSamples } else { micDropped += sb.numSamples }
         }
     }
 
@@ -714,14 +724,18 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         // meta.json
         let iso = ISO8601DateFormatter()
         let snap: [String: Any] = q.sync {
-            [
+            var s: [String: Any] = [
                 "frames": frames, "droppedBackpressure": droppedBackpressure,
+                "dropRuns": dropRuns.json,
+                "systemAudioDropped": sysDropped, "micAudioDropped": micDropped,
                 // raw SCFrameStatus values: 0 complete, 1 idle, 2 blank, 3 suspended, 4 started, 5 stopped
                 "frameStatusCounts": Dictionary(uniqueKeysWithValues: statusCounts.map { (String($0.key), $0.value) }),
                 "systemAudioSamples": sysSamples, "micAudioSamples": micSamples,
                 "audioDroppedBeforeFirstFrame": audioDroppedEarly,
                 "firstAudioPTS": firstAudioPTS,
             ]
+            if dropRuns.truncated { s["dropRunsTruncated"] = true }
+            return s
         }
         var meta: [String: Any] = [
             "displayID": displayID,

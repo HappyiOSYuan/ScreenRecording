@@ -2,7 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-// `selftest-cursor`: checks the cursor style, scroll and event tap logic without windows, mouse movement or recording.
+// `selftest-cursor`: checks the cursor style, scroll, event tap and dropped-frame-run logic without windows, mouse movement or recording.
 // The current system cursor is only read.
 
 @MainActor func runCursorCheck() -> Bool {
@@ -120,7 +120,25 @@ import Foundation
     check(dy > 0 && dx > 0 && ns.map { $0.scrollingDeltaY > 0 && $0.scrollingDeltaX > 0 } == true,
           "滚轮字段符号与 NSEvent.scrollingDelta 一致 (dx \(dx), dy \(dy))")
 
-    // 7. the real system cursor, read off the main thread as in a recording
+    // 7. dropped frame runs
+    var d = DropRuns()
+    check(d.runs.isEmpty && d.json.isEmpty && !d.truncated, "丢帧段: 没有丢帧 → 空数组")
+    var logged = [(10.0, DropRuns.Reason.notReady), (10.5, .notReady), (11.4, .notReady), (12.4, .notReady)].map { d.add($0.0, $0.1) }
+    check(d.runs == [.init(t: 10, end: 11.4, frames: 3, reason: .notReady), .init(t: 12.4, end: 12.4, frames: 1, reason: .notReady)]
+          && logged == [true, false, false, true], "丢帧段: 间隔 < 1 秒合并, 满 1 秒另起一段")
+    logged = [(12.5, DropRuns.Reason.appendFailed), (12.6, .writerStatus), (12.7, .writerStatus)].map { d.add($0.0, $0.1) }
+    check(d.runs.suffix(2).map(\.reason) == [.appendFailed, .writerStatus] && d.runs.map(\.frames) == [3, 1, 1, 2]
+          && logged == [true, true, false], "丢帧段: 原因不同分段")
+    check(d.add(20, .notReady) && d.add(22, .notReady) && !d.add(24, .notReady) && d.runs.count == 7 && d.add(70, .notReady),
+          "丢帧段: 日志每分钟最多 6 行, 段照记")
+    d = DropRuns()
+    for i in 0..<DropRuns.limit { _ = d.add(Double(i * 2), .notReady) }
+    check(d.runs.count == 200 && !d.truncated, "丢帧段: 正好 200 段不算截断")
+    let extra = d.add(398.5, .notReady), over = d.add(500, .notReady)
+    check(!extra && !over && d.truncated && d.runs.count == 200 && d.runs.last?.frames == 2,
+          "丢帧段: 超过 200 段不再新增, 末段仍可并入")
+
+    // 8. the real system cursor, read off the main thread as in a recording
     var live: [[String: Any]] = []
     let began = DispatchTime.now().uptimeNanoseconds
     let real = CursorShapeTracker(sink: { _, line in

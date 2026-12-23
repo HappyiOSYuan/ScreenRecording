@@ -48,7 +48,14 @@ stdout 事件：
   - 光标图像定义：`{"t","type":"cursorImage","id","kind","w","h","hx","hy","png"?}`，每种图像只写一次，排在首次使用它的 `shape` 行之前。见下节。
   - 光标样式：`{"t","type":"shape","id"}`，隐藏时为 `{"t","type":"shape","hidden":true}`。只在变化时写；开始录制时立即写一次当前状态（`t` 可能略小于 0）。
   - 滚轮：`{"t","type":"scroll","x","y","dx","dy"}`。见「滚轮」。
-- `meta.json`：`displayID`、`sizePoints{w,h}`、`sizePixels{w,h}`、`scale`、`fps`、`showsCursor`、`codec`、`mode`、`windowID?`、`excludePid?`、`excludedApp`、`windowClosed`、`clickTap`（点击监听是否生效）、`clickEvents`、`keyEvents`（按键次数）、`caretSamples`（带插入点的按键次数）、`caretSources`（插入点来源计数 `{ax,marked,ime}`）、`cursorShapes`（`cursorImage` 行数，即图像种数）、`shapeChanges`（`shape` 行数，含开头那一行）、`scrollEvents`（合并后的 `scroll` 行数）、`firstFramePTS`（首帧主机时间，秒）、**`durationSec`**（= 视频轨结束时刻 − `firstFramePTS`；结束时刻 = 停止时刻，若更早则取最后一帧 PTS，与 `screen.mp4` 实际时长一致，自测误差 < 0.1s）、`clockOffsetHostMinusUptime`、`wallClockStart/Stop`、`cursorSamples`、`frames`、`droppedBackpressure`、`frameStatusCounts`、`systemAudioSamples`、`micAudioSamples`、`audioDroppedBeforeFirstFrame`、`firstAudioPTS`。
+- `meta.json`：`displayID`、`sizePoints{w,h}`、`sizePixels{w,h}`、`scale`、`fps`、`showsCursor`、`codec`、`mode`、`windowID?`、`excludePid?`、`excludedApp`、`windowClosed`、`clickTap`（点击监听是否生效）、`clickEvents`、`keyEvents`（按键次数）、`caretSamples`（带插入点的按键次数）、`caretSources`（插入点来源计数 `{ax,marked,ime}`）、`cursorShapes`（`cursorImage` 行数，即图像种数）、`shapeChanges`（`shape` 行数，含开头那一行）、`scrollEvents`（合并后的 `scroll` 行数）、`firstFramePTS`（首帧主机时间，秒）、**`durationSec`**（= 视频轨结束时刻 − `firstFramePTS`；结束时刻 = 停止时刻，若更早则取最后一帧 PTS，与 `screen.mp4` 实际时长一致，自测误差 < 0.1s）、`clockOffsetHostMinusUptime`、`wallClockStart/Stop`、`cursorSamples`、`frames`、`droppedBackpressure`、`dropRuns`、`dropRunsTruncated?`、`systemAudioDropped`、`micAudioDropped`、`frameStatusCounts`、`systemAudioSamples`、`micAudioSamples`、`audioDroppedBeforeFirstFrame`、`firstAudioPTS`。
+
+## 丢帧与丢音频记录（仅 macOS 录制程序写）
+- `droppedBackpressure`：没能写入视频轨的帧数（不分原因）。
+- `dropRuns`：上述丢帧合并成的段，`[{"t","end","frames","reason"}]`。`t`、`end` 是段内第一个、最后一个丢帧相对首帧的秒数，`frames` 是丢帧数。`reason`：`notReady`（视频输入未就绪）、`appendFailed`（写入返回失败）、`writerStatus`（写入器已不在写入状态）。原因相同且距上一次丢帧 < 1 秒的并入同一段。没有丢帧时为空数组。
+- 最多 200 段；之后不再新增段（仍可并入最后一段），并写 `dropRunsTruncated: true`（未超出时没有此字段）。超出后 `dropRuns` 的 `frames` 之和小于 `droppedBackpressure`。
+- 每段开始时向 stderr 写一行 `warning: dropping video frames at t=…s (原因)`，任意 60 秒内最多 6 行。stdout 协议不增加事件。
+- `systemAudioDropped`、`micAudioDropped`：首帧之后没能写入的音频 sample 数（输入未就绪、写入器状态异常或写入失败），单位与 `systemAudioSamples` / `micAudioSamples` 相同。首帧之前丢弃的仍记在 `audioDroppedBeforeFirstFrame`。
 
 ## 光标样式与隐藏
 - 独立队列 30Hz 读取，和位置采样分开（一次约 1ms，偶尔超过 20ms）。
