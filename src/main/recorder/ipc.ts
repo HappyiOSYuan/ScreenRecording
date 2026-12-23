@@ -42,6 +42,8 @@ export interface RecorderFlow {
 
 export function registerRecorderIpc(service: RecorderService, ui: RecorderUi, thumbDir: string): RecorderFlow {
   let beginning = false
+  /** 缺辅助功能权限时只拦一次（每次应用启动）：之后照常录，只是没有点击和按键 */
+  let accessibilityPrompted = false
 
   async function begin(options: BeginOptions): Promise<BeginResult> {
     if (beginning || (service.state !== 'idle' && service.state !== 'error')) return { started: false, reason: 'busy' }
@@ -52,6 +54,12 @@ export function registerRecorderIpc(service: RecorderService, ui: RecorderUi, th
       const perms = await service.permissions()
       // Windows 没有「屏幕录制」权限：录制程序报什么都不拦
       if (process.platform !== 'win32' && !perms.screen) {
+        ui.showPermissions()
+        return { started: false, reason: 'permission' }
+      }
+      // 授权失效时录制程序收不到点击和按键（自动缩放失效），开始前提醒一次
+      if (process.platform === 'darwin' && !perms.accessibility && !accessibilityPrompted) {
+        accessibilityPrompted = true
         ui.showPermissions()
         return { started: false, reason: 'permission' }
       }

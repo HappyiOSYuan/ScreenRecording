@@ -11,7 +11,7 @@ macOS 命令行程序（ScreenCaptureKit）。Electron 主进程启动它，**�
 ## 命令
 
 ### `sck-recorder selftest-cursor`
-不弹窗、不动鼠标、不录制的自测：逐个核对系统光标的 `kind`、样式变化 / 隐藏 / 64 种上限、滚轮合并和符号，最后只读系统当前光标 3 秒。结果写 stderr，有未通过项时退出码 1。
+不弹窗、不动鼠标、不录制的自测：逐个核对系统光标的 `kind`、样式变化 / 隐藏 / 64 种上限、滚轮合并和符号、事件监听启用失败的处理，最后只读系统当前光标 3 秒。结果写 stderr，有未通过项时退出码 1。
 
 ### `sck-recorder list [--thumbnails <dir>]`
 输出一行：
@@ -33,7 +33,7 @@ macOS 命令行程序（ScreenCaptureKit）。Electron 主进程启动它，**�
 
 stdout 事件：
 - `started`：`{"event":"started","out","fps","systemAudio","mic","pixelWidth","pixelHeight","scale","mode":"display|window","windowID"?}`
-- `warning`：`{"event":"warning","message":"no accessibility permission: clicks not recorded"}`（点击监听创建失败，照常录制）
+- `warning`：`{"event":"warning","message":"no accessibility permission: clicks not recorded"}`（点击监听创建失败或启用不了，照常录制）
 - `level`（仅 `--mic`，约每 100ms）：`{"event":"level","mic":<dBFS，最低 -120>}`
 - `error`：`{"event":"error","message":...}`
 - `stopped`：`{"event":"stopped","reason":"stdin|stdin-eof|duration|signal|window-closed|error:...","files":{"screen","cursor","meta"}}`
@@ -68,7 +68,7 @@ stdout 事件：
 - `CGEvent.tapCreate(.cgSessionEventTap, .headInsertEventTap, .listenOnly)` 监听 left/right mouseDown/Up，挂在主 run loop。
 - **时间戳换算（实测）**：`CGEvent.timestamp` 是**纳秒**，与 `mach_absolute_time` 同源（Apple 芯片 timebase 125/3，已换算为 ns），所以 `主机秒 = CGEvent.timestamp / 1e9`，再减 `firstFramePTS`。实测：事件时间戳 / 1e9 与 `CMClockGetHostTimeClock` 同时基；自测里 6 个合成点击与发送时刻差 ≤ 15ms（多数 < 3ms）。
 - 合成事件在 `CGEvent.post` 之前 `timestamp` 为 0；空闲一段时间后的第一个合成事件偶有约 30ms 延迟（HID 唤醒），自测里先发一个 mouseMoved 唤醒。真实点击不受影响。
-- 没有辅助功能权限时 tap 创建失败：输出 `warning` 事件，位置轨迹照常记录。
+- 创建并 `tapEnable` 之后必须再查 `CGEvent.tapIsEnabled`。应用换签名后原来的辅助功能授权会失效（`AXIsProcessTrusted()` 为 false），实测这时 `.listenOnly` 的 `tapCreate` 仍返回非空，但 tap 处于未启用状态，收不到任何事件。创建失败和未启用都按失败处理：清理 tap、`meta.clickTap=false`、输出 `warning` 事件，位置轨迹照常记录。
 
 ## 按键与插入点
 - 同一个 CGEventTap 增加 `keyDown`；收不到按键（例如缺少输入监控权限）时只写 stderr 日志，不报错。

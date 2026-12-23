@@ -770,6 +770,64 @@ test('屏幕录制权限未开：打开权限窗口，不开始录制', async ()
   expect(await sessionDirs()).toHaveLength(0)
 })
 
+for (const entry of ['控制条', '菜单'] as const) {
+  test(`辅助功能未授权（从${entry}开始）：先出权限窗口，点其中的开始录制后正常录制`, async () => {
+    test.skip(process.platform !== 'darwin', 'Windows 没有辅助功能权限：录制不会被拦下')
+    test.setTimeout(60000)
+    await launch({ SCREENRECORDING_RECORDER_BIN: FAKE, FAKE_RECORDER_ACCESSIBILITY: 'denied' })
+    const hud = await viewPage('hud')
+    await expect(hud.locator('#record-btn')).toBeEnabled({ timeout: 20000 })
+    const permsPromise = viewPage('permissions')
+    if (entry === '控制条') await hud.locator('#record-btn').click()
+    else
+      await (app as ElectronApplication).evaluate(() => {
+        ;(globalThis as unknown as { __testApp: { handlers: { onStartRecording(): void } } }).__testApp.handlers.onStartRecording()
+      })
+    const perms = await permsPromise
+    await expect(perms.locator('#perm-accessibility')).toHaveAttribute('data-granted', 'false')
+    await expect(perms.locator('#perm-accessibility-hint')).toHaveText('如果系统设置里已经打开，请先删除 ScreenRecording，再重新添加。')
+    // 被拦下时控制条停在录制前的状态，没有开始任何录制
+    await expect(hud.locator('#state')).toHaveText('idle')
+    await expect(hud.locator('#record-btn')).toBeEnabled()
+    expect(await hudVisible()).toBe(true)
+    expect(await sessionDirs()).toHaveLength(0)
+
+    await perms.locator('#perm-start').click()
+    await expect(hud.locator('#state')).toHaveText('recording', { timeout: 20000 })
+    const editorPromise = viewPage('editor')
+    await hud.locator('#stop-btn').click()
+    await editorPromise
+    expect(await sessionDirs()).toHaveLength(1)
+  })
+}
+
+test('权限窗口（辅助功能未开启）：中英文 × 浅色深色，内容不裁切', async () => {
+  test.skip(process.platform !== 'darwin', 'Windows 的权限窗口只有麦克风一行')
+  test.setTimeout(60000)
+  const shots = join(__dirname, '../../test-results/accessibility')
+  mkdirSync(shots, { recursive: true })
+  await launch({ SCREENRECORDING_RECORDER_BIN: FAKE, FAKE_RECORDER_ACCESSIBILITY: 'denied', FAKE_RECORDER_MIC: 'notDetermined' })
+  const hud = await viewPage('hud')
+  await expect(hud.locator('#record-btn')).toBeEnabled({ timeout: 20000 })
+  await hud.locator('#record-btn').click()
+  const perms = await viewPage('permissions')
+  await expect(perms.locator('#perm-accessibility-hint')).toBeVisible()
+  for (const lang of ['zh', 'en'] as const) {
+    await perms.evaluate((l) => (window as unknown as { api: { lang: { set(v: string): Promise<unknown> } } }).api.lang.set(l), lang)
+    await expect(perms.locator('h1')).toHaveText(lang === 'zh' ? '开启系统权限' : 'Allow system permissions')
+    for (const theme of ['light', 'dark'] as const) {
+      await (app as ElectronApplication).evaluate(({ nativeTheme }, value) => {
+        nativeTheme.themeSource = value
+      }, theme)
+      await perms.emulateMedia({ colorScheme: theme })
+      await perms.waitForTimeout(400)
+      expect(await perms.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0)
+      expect(await perms.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+      await perms.screenshot({ path: join(shots, `permissions-${lang}-${theme}.png`) })
+    }
+  }
+})
+
 test('真实录制：录主显示器约 3 秒，HUD 不在画面里', { tag: '@focus' }, async () => {
   test.setTimeout(90000)
   test.skip(process.platform === 'win32', '依赖 mac 的 sck-recorder 与屏幕录制权限；Windows 真实录制由 W1/W3 在真机验证')

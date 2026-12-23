@@ -57,6 +57,19 @@ struct RecError: Error, CustomStringConvertible {
 
 // MARK: - Recorder
 
+/// Enables a freshly created event tap and returns it only if it really is enabled.
+/// When the accessibility grant no longer matches the app (new signature), `tapCreate` of a listen-only tap still
+/// succeeds, but the tap stays disabled and never delivers an event: invalidate it and report it as failed.
+func enabledTap(_ tap: CFMachPort?,
+                enable: (CFMachPort, Bool) -> Void = { CGEvent.tapEnable(tap: $0, enable: $1) },
+                isEnabled: (CFMachPort) -> Bool = { CGEvent.tapIsEnabled(tap: $0) }) -> CFMachPort? {
+    guard let tap else { return nil }
+    enable(tap, true)
+    if isEnabled(tap) { return tap }
+    CFMachPortInvalidate(tap)
+    return nil
+}
+
 final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     let opts: RecorderOptions
     /// Called (on an arbitrary queue) if the stream dies on its own.
@@ -388,12 +401,12 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
             me.handleTap(type, ev)
             return Unmanaged.passUnretained(ev)
         }
-        if let tp = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
-                                      eventsOfInterest: mask, callback: cb,
-                                      userInfo: Unmanaged.passUnretained(self).toOpaque()) {
+        let created = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
+                                        eventsOfInterest: mask, callback: cb,
+                                        userInfo: Unmanaged.passUnretained(self).toOpaque())
+        if let tp = enabledTap(created) {
             let src = CFMachPortCreateRunLoopSource(nil, tp, 0)
             CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
-            CGEvent.tapEnable(tap: tp, enable: true)
             tap = tp; tapSource = src; clickTapActive = true
         } else {
             emit(["event": "warning", "message": "no accessibility permission: clicks not recorded"])

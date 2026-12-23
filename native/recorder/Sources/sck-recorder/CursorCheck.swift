@@ -2,7 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-// `selftest-cursor`: checks the cursor style and scroll logic without windows, mouse movement or recording.
+// `selftest-cursor`: checks the cursor style, scroll and event tap logic without windows, mouse movement or recording.
 // The current system cursor is only read.
 
 @MainActor func runCursorCheck() -> Bool {
@@ -28,6 +28,17 @@ import Foundation
         let def = lines.first { $0["type"] as? String == "cursorImage" && $0["id"] as? Int == s["id"] as? Int }
         return def?["kind"] as? String ?? "undefined"
     }
+
+    // 0. a tap that was created but does not get enabled counts as failed (plain mach ports stand in for taps)
+    func port() -> CFMachPort { CFMachPortCreate(nil, { _, _, _, _ in }, nil, nil)! }
+    check(enabledTap(nil) == nil, "事件监听: 创建失败 → 失败")
+    let dead = port()
+    check(enabledTap(dead, enable: { _, _ in }, isEnabled: { _ in false }) == nil && !CFMachPortIsValid(dead),
+          "事件监听: 创建成功但启用不了 → 失败并清理")
+    let livePort = port()
+    check(enabledTap(livePort, enable: { _, _ in }, isEnabled: { _ in true }) != nil && CFMachPortIsValid(livePort),
+          "事件监听: 已启用 → 使用")
+    CFMachPortInvalidate(livePort)
 
     // 1. every known system cursor, fed one by one through the same path as a recording
     let known = knownCursors()

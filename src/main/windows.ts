@@ -56,7 +56,8 @@ export type ViewName = 'hud' | 'countdown' | 'editor' | 'permissions' | 'setting
 const HUD_INITIAL = { width: 676, height: 52 } // 录制前横排长条（方向一）
 const COUNTDOWN_SIZE = 280 // 圆 120px + 阴影留白
 const COUNTDOWN_FROM = 3
-const PERMISSIONS_SIZE = { width: 580, height: 378 } // 内容区尺寸（handoff §3.9：宽 580）
+// 内容区尺寸（handoff §3.9：宽 580）。mac 多出的高度给「辅助功能」行下面的重新添加提示；Windows 只有麦克风一行
+const PERMISSIONS_SIZE = { width: 580, height: process.platform === 'win32' ? 378 : 404 }
 
 export interface TrayHandlers {
   onToggleHud(): void

@@ -105,6 +105,9 @@ onUnmounted(() => window.removeEventListener('focus', refresh))
               }}</span>
             </div>
             <div class="desc">{{ r.desc }}</div>
+            <div v-if="r.kind === 'accessibility' && status && !accessibilityOk" id="perm-accessibility-hint" class="desc">
+              {{ t('如果系统设置里已经打开，请先删除 ScreenRecording，再重新添加。') }}
+            </div>
           </div>
         </div>
 
@@ -271,6 +274,8 @@ onUnmounted(() => window.removeEventListener('focus', refresh))
   flex-shrink: 0;
 }
 .footer {
+  /* 提示行不显示时窗口有少量余量：按钮行仍贴底 */
+  margin-top: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;

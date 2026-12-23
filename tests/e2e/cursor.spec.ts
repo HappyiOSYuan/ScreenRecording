@@ -58,11 +58,16 @@ test.beforeAll(async () => {
   first = await app.firstWindow()
 })
 
-test.afterEach(async () => {
-  await app.evaluate(({ BrowserWindow, nativeTheme }) => {
-    nativeTheme.themeSource = 'light'
+const closeEditors = (): Promise<void> =>
+  app.evaluate(({ BrowserWindow }) => {
     for (const w of BrowserWindow.getAllWindows()) if (w.webContents.getURL().includes('view=editor')) w.destroy()
   })
+
+test.afterEach(async () => {
+  await app.evaluate(({ nativeTheme }) => {
+    nativeTheme.themeSource = 'light'
+  })
+  await closeEditors()
 })
 
 test.afterAll(async () => {
@@ -363,12 +368,25 @@ test('预览与导出的光标一致；导出各样式的拼图', async () => {
 test('检查器截图：两种布局 × 浅色深色 × 中英文', async () => {
   test.setTimeout(120000)
   const dir = newRecording()
+  let checked = 0
+  const skipped = new Set<string>()
   for (const lang of ['zh', 'en'] as const) {
     // 1260×780 是两栏布局的最小尺寸
     for (const [w, h] of [[1440, 900], [1260, 780], [1100, 700]] as const) {
       const page = await openEditor(dir, w, h)
+      // 屏幕比要求的尺寸小时（如 1024×768 的 CI 机器），系统会把窗口压小：这一档测不了
+      const actual = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }))
+      if (actual.w < w || actual.h < h) {
+        skipped.add(`${w}×${h}（窗口只有 ${actual.w}×${actual.h}）`)
+        await closeEditors()
+        continue
+      }
+      checked++
+      // 按实际渲染出的布局决定要不要先点「光标」分页
+      const compact = (await page.locator('[data-compact="true"]').count()) > 0
+      expect(compact).toBe(w < 1260 || h < 780)
       await page.evaluate((l) => (window as unknown as { api: { lang: { set(l: string): Promise<unknown> } } }).api.lang.set(l), lang)
-      if (w < 1260) await page.getByRole('radio', { name: lang === 'zh' ? '光标' : 'Cursor', exact: true }).click()
+      if (compact) await page.getByRole('radio', { name: lang === 'zh' ? '光标' : 'Cursor', exact: true }).click()
       const name = lang === 'zh' ? '静止时隐藏光标' : 'Hide cursor when idle'
       const sw = page.getByRole('switch', { name })
       await expect(sw).toBeVisible()
@@ -379,7 +397,7 @@ test('检查器截图：两种布局 × 浅色深色 × 中英文', async () => 
       expect(box.width).toBe(34)
       expect(box.y + box.height).toBeLessThanOrEqual(h)
       // 基准布局的右栏高度固定：内容不能被裁掉
-      if (w >= 1260) expect(await page.locator('.frame-box').evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(0)
+      if (!compact) expect(await page.locator('.frame-box').evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(0)
       for (const theme of ['light', 'dark'] as const) {
         await app.evaluate(({ nativeTheme }, t) => {
           nativeTheme.themeSource = t
@@ -388,9 +406,10 @@ test('检查器截图：两种布局 × 浅色深色 × 中英文', async () => 
         await page.waitForTimeout(500)
         await page.screenshot({ path: join(RESULTS, `inspector-${w}x${h}-${theme}-${lang}.png`) })
       }
-      await app.evaluate(({ BrowserWindow }) => {
-        for (const w of BrowserWindow.getAllWindows()) if (w.webContents.getURL().includes('view=editor')) w.destroy()
-      })
+      await closeEditors()
     }
   }
+  const reason = `屏幕小于要求的窗口尺寸：${[...skipped].join('、')}`
+  if (skipped.size > 0) process.stdout.write(`检查器截图跳过：${reason}\n`)
+  test.skip(checked === 0, reason)
 })

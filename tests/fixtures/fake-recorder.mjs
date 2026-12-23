@@ -16,6 +16,7 @@
 // 其余环境变量：FAKE_RECORDER_ARGV_FILE 把收到的参数写到该文件（JSON）
 //   FAKE_RECORDER_PID_FILE     每次启动追加一行自己的 pid（测试用来确认子进程已被结束）
 //   FAKE_RECORDER_CALLS_FILE   每次调用追加一行 JSON（[cmd, ...args]），看调用顺序
+//   FAKE_RECORDER_ACCESSIBILITY=denied  permissions 里 accessibility=false，record 时发没有点击监听的 warning
 //   FAKE_RECORDER_MIC          麦克风权限初值：granted（默认）| notDetermined | denied；
 //                              notDetermined 时 `permissions --request microphone` 之后变成
 //                              FAKE_RECORDER_MIC_AFTER_REQUEST（granted 或 denied，默认 granted），靠 FAKE_RECORDER_STATE_FILE 记忆
@@ -42,6 +43,8 @@ if (process.env.FAKE_RECORDER_ARGV_FILE) {
 if (process.env.FAKE_RECORDER_CALLS_FILE) {
   appendFileSync(process.env.FAKE_RECORDER_CALLS_FILE, JSON.stringify([cmd, ...args]) + '\n')
 }
+
+const accessibility = process.env.FAKE_RECORDER_ACCESSIBILITY !== 'denied'
 
 const micState = () => {
   const initial = process.env.FAKE_RECORDER_MIC ?? 'granted'
@@ -77,7 +80,7 @@ if (cmd === 'list') {
   if (arg('--request') === 'microphone' && process.env.FAKE_RECORDER_STATE_FILE) {
     writeFileSync(process.env.FAKE_RECORDER_STATE_FILE, 'requested')
   }
-  emit({ event: 'permissions', screen: mode !== 'no-screen', accessibility: true, microphone: micState(), micName: '测试麦克风' })
+  emit({ event: 'permissions', screen: mode !== 'no-screen', accessibility, microphone: micState(), micName: '测试麦克风' })
 } else if (cmd === 'record') {
   const out = arg('--out')
   if (!out) {
@@ -121,7 +124,7 @@ if (cmd === 'list') {
       process.exit(0)
     }
 
-    if (mode === 'warning') emit({ event: 'warning', message: 'no accessibility permission: clicks not recorded' })
+    if (mode === 'warning' || !accessibility) emit({ event: 'warning', message: 'no accessibility permission: clicks not recorded' })
     if (mode === 'mic' || mic) setInterval(() => emit({ event: 'level', mic: -30 }), 50)
     if (mode === 'crash') setTimeout(() => process.exit(1), Number(process.env.FAKE_RECORDER_CRASH_AFTER_MS ?? 300))
     if (mode === 'auto-stop') {
