@@ -10,6 +10,9 @@ macOS 命令行程序（ScreenCaptureKit）。Electron 主进程启动它，**�
 
 ## 命令
 
+### `sck-recorder selftest-cursor`
+不弹窗、不动鼠标、不录制的自测：逐个核对系统光标的 `kind`、样式变化 / 隐藏 / 64 种上限、滚轮合并和符号，最后只读系统当前光标 3 秒。结果写 stderr，有未通过项时退出码 1。
+
 ### `sck-recorder list [--thumbnails <dir>]`
 输出一行：
 `{"event":"list","displays":[{"id","main","width","height","pixelWidth","pixelHeight","scale"}],"windows":[{"id","pid","bundleId","appName","title","frame":{"x","y","w","h"},"onScreen","thumbnail"?}]}`
@@ -42,7 +45,24 @@ stdout 事件：
   - 点击：`{"t","type":"down|up","button":"left|right","x","y","buttons"}`。
   - 按键：`{"t","type":"key","caret":{"x","y","w","h"}}`。**只表示「此刻有按键」，不记录按了哪个键**；带 ⌘ 的组合键和单独的修饰键不算。`caret` 是文字插入点（录制画面像素，窗口模式已减窗口原点），拿不到（应用不支持辅助功能、无权限、超时 200ms）则省略（按键后约 30ms 在独立队列查询，同一时段的按键共用一次查询，失败重试一次；消费端对没有插入点的按键借用打字段内最近的插入点）。
   - 窗口位置（仅窗口模式，每 100ms 一行，开始时立即一行）：`{"t","type":"window","x","y","w","h"}`，窗口在屏幕上的位置和大小，单位点、全局左上角原点。位置/点击坐标已按当时窗口位置换算成窗口像素，此行仅供参考。
-- `meta.json`：`displayID`、`sizePoints{w,h}`、`sizePixels{w,h}`、`scale`、`fps`、`showsCursor`、`codec`、`mode`、`windowID?`、`excludePid?`、`excludedApp`、`windowClosed`、`clickTap`（点击监听是否生效）、`clickEvents`、`keyEvents`（按键次数）、`caretSamples`（带插入点的按键次数）、`caretSources`（插入点来源计数 `{ax,marked,ime}`）、`firstFramePTS`（首帧主机时间，秒）、**`durationSec`**（= 视频轨结束时刻 − `firstFramePTS`；结束时刻 = 停止时刻，若更早则取最后一帧 PTS，与 `screen.mp4` 实际时长一致，自测误差 < 0.1s）、`clockOffsetHostMinusUptime`、`wallClockStart/Stop`、`cursorSamples`、`frames`、`droppedBackpressure`、`frameStatusCounts`、`systemAudioSamples`、`micAudioSamples`、`audioDroppedBeforeFirstFrame`、`firstAudioPTS`。
+  - 光标图像定义：`{"t","type":"cursorImage","id","kind","w","h","hx","hy","png"?}`，每种图像只写一次，排在首次使用它的 `shape` 行之前。见下节。
+  - 光标样式：`{"t","type":"shape","id"}`，隐藏时为 `{"t","type":"shape","hidden":true}`。只在变化时写；开始录制时立即写一次当前状态（`t` 可能略小于 0）。
+  - 滚轮：`{"t","type":"scroll","x","y","dx","dy"}`。见「滚轮」。
+- `meta.json`：`displayID`、`sizePoints{w,h}`、`sizePixels{w,h}`、`scale`、`fps`、`showsCursor`、`codec`、`mode`、`windowID?`、`excludePid?`、`excludedApp`、`windowClosed`、`clickTap`（点击监听是否生效）、`clickEvents`、`keyEvents`（按键次数）、`caretSamples`（带插入点的按键次数）、`caretSources`（插入点来源计数 `{ax,marked,ime}`）、`cursorShapes`（`cursorImage` 行数，即图像种数）、`shapeChanges`（`shape` 行数，含开头那一行）、`scrollEvents`（合并后的 `scroll` 行数）、`firstFramePTS`（首帧主机时间，秒）、**`durationSec`**（= 视频轨结束时刻 − `firstFramePTS`；结束时刻 = 停止时刻，若更早则取最后一帧 PTS，与 `screen.mp4` 实际时长一致，自测误差 < 0.1s）、`clockOffsetHostMinusUptime`、`wallClockStart/Stop`、`cursorSamples`、`frames`、`droppedBackpressure`、`frameStatusCounts`、`systemAudioSamples`、`micAudioSamples`、`audioDroppedBeforeFirstFrame`、`firstAudioPTS`。
+
+## 光标样式与隐藏
+- 独立队列 30Hz 读取，和位置采样分开（一次约 1ms，偶尔超过 20ms）。
+- 读法：`NSCursor.currentSystem`（图像、热点）；是否隐藏用 `CGCursorIsVisible`（已弃用，`dlsym` 取）。图像全透明也记为隐藏。
+- `kind` 取值固定：`arrow`、`ibeam`、`pointer`、`openHand`、`closedHand`、`crosshair`、`notAllowed`、`resizeEW`、`resizeNS`、`resizeNWSE`、`resizeNESW`，其余一律 `custom`。启动时按系统光标的图像内容建对照表；单向的调整箭头、`columnResize` / `rowResize`、窗口边缘的 `frameResize` 归到对应的双向样式。
+- `w`、`h`、`hx`、`hy` 单位是**点**（乘 `meta.scale` 得画面像素）。`png`（base64）只有 `custom` 才有：取最高分辨率的表示，最长边不超过 256 像素。
+- `id` 从 0 递增。一次录制最多 64 种图像，超出的按箭头写（为箭头留一个名额）。
+- 读不到图像、图像为空、PNG 编码失败：记为箭头；取不到 `CGCursorIsVisible`：视为可见。每种情况只在 stderr 记一次，录制不受影响。
+
+## 滚轮
+- 同一个 CGEventTap 增加 `scrollWheel`。`x`、`y` 是指针位置（录制画面像素）。
+- `dx`、`dy` 单位是录制画面像素，与 `x`、`y` 相同：系统给出的像素增量（`scrollWheelEventPointDeltaAxis2` / `Axis1`）× `meta.scale`。
+- **符号（Windows 同一约定）**：`dy > 0` = 内容向下移动（即向上滚），`dx > 0` = 内容向右移动。系统的「自然滚动」设置已经体现在数值里。
+- 同方向的事件 50ms 内合并成一行（从该行第一个事件起算）：`t`、`x`、`y` 取第一个，`dx`、`dy` 累加。「方向」= 绝对值较大的那个轴及其正负号。`dx`、`dy` 都为 0 的事件（手势起止）忽略。
 
 ## 点击事件（CGEventTap）
 - `CGEvent.tapCreate(.cgSessionEventTap, .headInsertEventTap, .listenOnly)` 监听 left/right mouseDown/Up，挂在主 run loop。

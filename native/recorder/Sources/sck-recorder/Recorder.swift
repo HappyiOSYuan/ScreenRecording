@@ -87,6 +87,9 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
     private var tap: CFMachPort?
     private var tapSource: CFRunLoopSource?
     private var clickCount = 0
+    private var shapes: CursorShapeTracker?
+    private var scroll = ScrollMerger()             // guarded by `lock`
+    private var scrollCount = 0                     // rows written (guarded by `lock`)
     private var mouseTapEvents = 0
     private var keyBoxes: [CaretBox] = []          // one per key event (boxes may be shared inside a 50ms window)
     private var pendingCaretBoxes: [CaretBox] = []   // keys waiting for the next AX query (guarded by `lock`)
@@ -341,6 +344,13 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         t.resume()
         timer = t
 
+        let tracker = CursorShapeTracker { [weak self] host, line in
+            guard let self else { return }
+            self.lock.withLock { self.cursorLines.append((host, line)) }
+        }
+        tracker.start()
+        shapes = tracker
+
         if let wid = opts.windowID {
             let wt = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "sck.window", qos: .userInteractive))
             wt.schedule(deadline: .now(), repeating: .milliseconds(100), leeway: .milliseconds(2))
@@ -370,7 +380,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         }
 
         // Clicks: listen-only CGEventTap. CGEvent.timestamp is nanoseconds on the host clock (PROTOCOL.md).
-        let types: [CGEventType] = [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .keyDown]
+        let types: [CGEventType] = [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .keyDown, .scrollWheel]
         let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
         let cb: CGEventTapCallBack = { _, type, ev, info in
             guard let info else { return Unmanaged.passUnretained(ev) }
@@ -398,6 +408,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         let ts = ev.timestamp
         let h = ts > 0 ? Double(ts) / 1e9 : hostNow()
         if type == .keyDown { handleKey(h, ev); return }
+        if type == .scrollWheel { handleScroll(h, ev); return }
         lock.lock(); mouseTapEvents += 1; lock.unlock()
         let (x, y) = toFramePx(global: ev.location)
         let isDown = type == .leftMouseDown || type == .rightMouseDown
@@ -410,6 +421,26 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
                    h - t0, isDown ? "down" : "up", isLeft ? "left" : "right", x, y, b)
         }))
         lock.unlock()
+    }
+
+    /// Deltas in frame pixels like x / y (system pixel deltas x scale, natural scrolling already applied):
+    /// dy > 0 = content moves down, dx > 0 = content moves right.
+    private func handleScroll(_ h: Double, _ ev: CGEvent) {
+        let (x, y) = toFramePx(global: ev.location)
+        let dx = ev.getDoubleValueField(.scrollWheelEventPointDeltaAxis2) * scale
+        let dy = ev.getDoubleValueField(.scrollWheelEventPointDeltaAxis1) * scale
+        lock.withLock {
+            if let done = scroll.add(.init(host: h, x: x, y: y, dx: dx, dy: dy)) { appendScroll(done) }
+        }
+    }
+
+    /// Caller holds `lock`.
+    private func appendScroll(_ r: ScrollMerger.Row) {
+        scrollCount += 1
+        cursorLines.append((r.host, { t0 in
+            String(format: "{\"t\":%.4f,\"type\":\"scroll\",\"x\":%.2f,\"y\":%.2f,\"dx\":%.2f,\"dy\":%.2f}",
+                   r.host - t0, r.x, r.y, r.dx, r.dy)
+        }))
     }
 
     /// Typing activity. Never records which key: only "a key was pressed" plus the caret position.
@@ -617,12 +648,14 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         let stopHost = hostNow()
         timer?.cancel(); timer = nil
         windowTimer?.cancel(); windowTimer = nil
+        shapes?.stop()
         if let tp = tap {
             CGEvent.tapEnable(tap: tp, enable: false)
             if let src = tapSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), src, .commonModes) }
             CFMachPortInvalidate(tp)
             tap = nil; tapSource = nil
         }
+        lock.withLock { if let done = scroll.flush() { appendScroll(done) } }  // the tap is off: nothing follows
         axQueue.sync {}  // drain pending caret queries
         if let o = inputSourceObserver { DistributedNotificationCenter.default().removeObserver(o); inputSourceObserver = nil }
         if let s = stream { try? await s.stopCapture() }
@@ -694,6 +727,9 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         var sources: [String: Int] = ["ax": 0, "marked": 0, "ime": 0]
         lock.withLock { for b in keyBoxes { if b.rect != nil, let k = b.source { sources[k, default: 0] += 1 } } }
         meta["caretSources"] = sources
+        meta["cursorShapes"] = shapes?.imageCount ?? 0
+        meta["shapeChanges"] = shapes?.shapeChanges ?? 0
+        meta["scrollEvents"] = lock.withLock { scrollCount }
         if keyN == 0 && mouseN > 0 { log("note: no key events received (Input Monitoring permission missing, or nothing typed)") }
         if let wid = opts.windowID { meta["windowID"] = wid }
         if let pid = opts.excludePid { meta["excludePid"] = Int(pid) }

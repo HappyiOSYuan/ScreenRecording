@@ -8,6 +8,7 @@ import ScreenCaptureKit
 //   sck-recorder record --out <dir> (--display <id> | --window <id>) [--exclude-pid <pid>] [--fps 60]
 //                       [--system-audio] [--mic] [--duration <sec>]
 //   sck-recorder selftest --out <dir>
+//   sck-recorder selftest-cursor          (no window, no mouse movement, no recording)
 // Protocol: native/recorder/PROTOCOL.md
 
 func arg(_ name: String, _ a: [String]) -> String? {
@@ -85,10 +86,12 @@ Task { @MainActor in
         case "list": try await runList(args)
         case "permissions": try await runPermissions(args)
         case "record": try await runRecord(args)
+        case "selftest-cursor":
+            if !runCursorCheck() { exit(1) }
         case "selftest":
             guard let out = arg("--out", args) else { throw RecError("--out <dir> is required") }
             try await SelfTest(outDir: URL(fileURLWithPath: out)).run()
-        default: throw RecError("usage: sck-recorder list | permissions | record --out <dir> [...] | selftest --out <dir>")
+        default: throw RecError("usage: sck-recorder list | permissions | record --out <dir> [...] | selftest --out <dir> | selftest-cursor")
         }
         exit(0)
     } catch {

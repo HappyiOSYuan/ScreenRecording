@@ -5,6 +5,12 @@ import Foundation
 // Self-test phases added on top of the spike checks: window recording, clicks, self-exclusion,
 // window closed, stdin EOF / stop / duration, microphone.
 
+private func postScroll() {
+    for _ in 0..<3 {
+        CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: -20, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+    }
+}
+
 @MainActor
 extension SelfTest {
     func pass(_ name: String, _ ok: Bool, _ detail: String) {
@@ -42,7 +48,8 @@ extension SelfTest {
         let dir = out.appendingPathComponent("window")
         log("selftest: recording window \(wid) (cursor hidden, window move, 3 clicks)")
         var (sc, _) = try await record(dir: dir, showsCursor: false, audio: false, warps: warps, warpAt: [1.0, 2.3, 4.2],
-                                       sounds: [], stopAt: 7.2, windowID: wid, moves: [(3.3, B)], clicks: clicks)
+                                       sounds: [], stopAt: 7.6, windowID: wid, moves: [(3.3, B)], clicks: clicks,
+                                       extra: [(7.0, { postScroll() })])
         window.orderOut(nil)
         let m = try meta(dir)
         let scale = m["scale"] as! Double
@@ -100,9 +107,42 @@ extension SelfTest {
         let vd = try probeDuration(mp4)
         let ds = m["durationSec"] as? Double ?? -1
         pass("meta.durationSec 与视频时长一致 (±0.1s)", ds > 0 && abs(ds - vd) <= 0.1, "durationSec \(f2(ds)) s, ffprobe \(f2(vd)) s")
+        try scrollCheck(dir: dir, meta: m)
         report["window"] = ["meta": m, "telemetryErrPx": errs, "windowRows": full.windows.count, "clickRows": full.clicks.count]
         extraMD += ["## 5. 窗口录制 / 点击 (窗口 800x600 pt, 录制中移动一次)",
                     "- " + summary[n0...].map { "\($0.pass ? "PASS" : "FAIL") \($0.name): \($0.detail)" }.joined(separator: "\n- "), ""]
+    }
+
+    // MARK: cursor shape + scroll lines
+
+    func typedLines(_ dir: URL) throws -> [[String: Any]] {
+        try String(contentsOf: dir.appendingPathComponent("cursor.jsonl"), encoding: .utf8).split(separator: "\n")
+            .compactMap { try JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+    }
+
+    func shapeLinesCheck(dir: URL, meta m: [String: Any]) throws {
+        let rows = try typedLines(dir)
+        var defined = Set<Int>(), images = 0, shapes = 0, ordered = true, prev = -Double.infinity
+        for o in rows {
+            let t = o["t"] as! Double
+            if t < prev { ordered = false }
+            prev = t
+            if o["type"] as? String == "cursorImage" { images += 1; defined.insert(o["id"] as! Int) }
+            if o["type"] as? String == "shape" {
+                shapes += 1
+                if let id = o["id"] as? Int, !defined.contains(id) { ordered = false }
+            }
+        }
+        let ok = shapes >= 1 && ordered && images == m["cursorShapes"] as? Int && shapes == m["shapeChanges"] as? Int
+        pass("光标样式行: 按时间排序, 图像先定义后使用, 与 meta 计数一致", ok, "cursorImage \(images), shape \(shapes)")
+    }
+
+    func scrollCheck(dir: URL, meta m: [String: Any]) throws {
+        let rows = try typedLines(dir).filter { $0["type"] as? String == "scroll" }
+        let dy = rows.reduce(0.0) { $0 + ($1["dy"] as! Double) }, dx = rows.reduce(0.0) { $0 + ($1["dx"] as! Double) }
+        // 3 events of -20 px (scroll down: content moves up) posted back to back.
+        let ok = !rows.isEmpty && rows.count < 3 && dy < 0 && abs(dx) < 1 && rows.count == m["scrollEvents"] as? Int
+        pass("滚轮: 合并成行, 向下滚 dy < 0", ok, "\(rows.count) 行, dx 合计 \(f2(dx)), dy 合计 \(f2(dy))")
     }
 
     // MARK: exclude self

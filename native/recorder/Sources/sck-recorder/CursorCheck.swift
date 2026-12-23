@@ -1,0 +1,137 @@
+import AppKit
+import CoreGraphics
+import Foundation
+
+// `selftest-cursor`: checks the cursor style and scroll logic without windows, mouse movement or recording.
+// The current system cursor is only read.
+
+@MainActor func runCursorCheck() -> Bool {
+    var failures = 0
+    func check(_ ok: Bool, _ name: String) {
+        if !ok { failures += 1 }
+        log("cursor check: \(ok ? "PASS" : "FAIL") \(name)")
+    }
+    var lines: [[String: Any]] = []
+    var rawOK = true
+    func sink(_ host: Double, _ line: (Double) -> String) {
+        if let o = try? JSONSerialization.jsonObject(with: Data(line(0).utf8)) as? [String: Any] { lines.append(o) } else { rawOK = false }
+    }
+    var current: NSCursor?
+    var shown = true
+    func tracker() -> CursorShapeTracker {
+        lines = []
+        return CursorShapeTracker(read: { current }, visible: { shown }, sink: { sink($0, $1) })
+    }
+    func kindOfLastShape() -> String {
+        guard let s = lines.last(where: { $0["type"] as? String == "shape" }) else { return "none" }
+        if s["hidden"] as? Bool == true { return "hidden" }
+        let def = lines.first { $0["type"] as? String == "cursorImage" && $0["id"] as? Int == s["id"] as? Int }
+        return def?["kind"] as? String ?? "undefined"
+    }
+
+    // 1. every known system cursor, fed one by one through the same path as a recording
+    let known = knownCursors()
+    var wrong: [String] = []
+    for k in known {
+        let t = tracker()
+        current = k.cursor
+        t.sample(at: 1)
+        let got = kindOfLastShape()
+        let def = lines.first { $0["type"] as? String == "cursorImage" }
+        let pngOK = (def?["png"] != nil) == (k.kind == "custom")
+        log("cursor check:   \(k.name): \(got) \(Int(k.cursor.image.size.width))x\(Int(k.cursor.image.size.height))")
+        if got != k.kind || !pngOK { wrong.append("\(k.name) 期望 \(k.kind) 得到 \(got)\(pngOK ? "" : " (png 不符)")") }
+    }
+    check(wrong.isEmpty, "\(known.count) 个系统光标的 kind \(wrong.joined(separator: "; "))")
+
+    // 2. changes, hidden, unreadable, unchanged image
+    var t = tracker()
+    let arrow = classCursor("arrowCursor")!, ibeam = classCursor("IBeamCursor")!
+    for (i, c) in [arrow, arrow, ibeam, ibeam, arrow, ibeam].enumerated() {
+        current = c
+        t.sample(at: Double(i))
+    }
+    check(t.shapeChanges == 4 && t.imageCount == 2, "只在变化时写 shape，图像只定义一次 (\(t.shapeChanges) 次, \(t.imageCount) 种)")
+    // New objects with the same pixels, as `currentSystem` returns them.
+    for i in 0..<20 { current = classCursor(i % 2 == 0 ? "arrowCursor" : "IBeamCursor"); t.sample(at: 10 + Double(i)) }
+    check(t.classifications == 2, "图像没见过才做哈希 (\(t.classifications) 次)")
+    shown = false; t.sample(at: 40)
+    check(kindOfLastShape() == "hidden", "不可见 → hidden")
+    shown = true; current = nil; t.sample(at: 41)
+    check(kindOfLastShape() == "arrow", "读不到 → arrow")
+
+    func solid(_ w: CGFloat, _ h: CGFloat, _ color: NSColor, hot: NSPoint = .zero) -> NSCursor {
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let ctx = CGContext(data: nil, width: Int(w), height: Int(h), bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(color.cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        return NSCursor(image: NSImage(cgImage: ctx.makeImage()!, size: NSSize(width: w / 2, height: h / 2)), hotSpot: hot)
+    }
+    current = solid(32, 32, .clear); t.sample(at: 42)
+    check(kindOfLastShape() == "hidden", "全透明图像 → hidden")
+
+    // 3. a large custom image
+    current = solid(600, 300, .red, hot: NSPoint(x: 3, y: 5)); t.sample(at: 43)
+    let def = lines.last { $0["type"] as? String == "cursorImage" }
+    let png = (def?["png"] as? String).flatMap { Data(base64Encoded: $0) }.flatMap { NSBitmapImageRep(data: $0) }
+    check(kindOfLastShape() == "custom" && png?.pixelsWide == 256 && png?.pixelsHigh == 128 && def?["w"] as? Double == 300
+          && def?["h"] as? Double == 150 && def?["hx"] as? Double == 3 && def?["hy"] as? Double == 5,
+          "自定义图像: PNG 最长边 256, 宽高和热点为点 (\(png?.pixelsWide ?? 0)x\(png?.pixelsHigh ?? 0))")
+
+    // 4. image limit, with and without an arrow among the first ones
+    for withArrow in [true, false] {
+        t = tracker()
+        if withArrow { current = arrow; t.sample(at: 0) }
+        for i in 0..<70 {
+            current = solid(16, 16, NSColor(srgbRed: CGFloat(i) / 100, green: 0.5, blue: 0.5, alpha: 1))
+            t.sample(at: Double(i + 1))
+        }
+        check(t.imageCount == CursorShapeTracker.maxImages && kindOfLastShape() == "arrow",
+              "超过 64 种按 arrow (\(withArrow ? "先有箭头" : "没出现过箭头"): \(t.imageCount) 种)")
+    }
+    check(rawOK, "所有行都是合法 JSON")
+
+    // 5. scroll merging
+    var m = ScrollMerger()
+    var rows: [ScrollMerger.Row] = []
+    for (h, dx, dy) in [(0.00, 0.0, -5.0), (0.01, 1, -5), (0.02, 0, 0), (0.04, 0, -5), (0.06, 0, -5), (0.07, 0, 5), (0.08, 8, 1), (0.30, 8, 0)] {
+        if let r = m.add(.init(host: h, x: 0, y: 0, dx: dx, dy: dy)) { rows.append(r) }
+    }
+    if let r = m.flush() { rows.append(r) }
+    check(rows.map(\.host) == [0.00, 0.06, 0.07, 0.08, 0.30] && rows[0].dy == -15 && rows[0].dx == 1 && m.flush() == nil,
+          "滚轮: 同方向 50ms 内合并, 换向另起一行 (\(rows.count) 行)")
+
+    // 6. field signs, on an event that is built but never posted
+    let ev = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 30, wheel2: 12, wheel3: 0)
+    let ns = ev.flatMap { NSEvent(cgEvent: $0) }
+    let dy = ev?.getDoubleValueField(.scrollWheelEventPointDeltaAxis1) ?? 0, dx = ev?.getDoubleValueField(.scrollWheelEventPointDeltaAxis2) ?? 0
+    check(dy > 0 && dx > 0 && ns.map { $0.scrollingDeltaY > 0 && $0.scrollingDeltaX > 0 } == true,
+          "滚轮字段符号与 NSEvent.scrollingDelta 一致 (dx \(dx), dy \(dy))")
+
+    // 7. the real system cursor, read off the main thread as in a recording
+    var live: [[String: Any]] = []
+    let began = DispatchTime.now().uptimeNanoseconds
+    let real = CursorShapeTracker(sink: { _, line in
+        if let o = try? JSONSerialization.jsonObject(with: Data(line(0).utf8)) as? [String: Any] { live.append(o) }
+    })
+    log("cursor check: 建样式表 " + String(format: "%.0fms", Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6))
+    let done = DispatchSemaphore(value: 0)
+    var cost: [Double] = []
+    DispatchQueue.global().async {
+        for _ in 0..<90 {
+            let a = DispatchTime.now().uptimeNanoseconds
+            real.sample()
+            cost.append(Double(DispatchTime.now().uptimeNanoseconds - a) / 1e6)
+            Thread.sleep(forTimeInterval: 1.0 / 30)
+        }
+        done.signal()
+    }
+    done.wait()
+    cost.sort()
+    let kinds = live.compactMap { $0["kind"] as? String }
+    log("cursor check: 系统当前光标 3 秒: kind \(kinds), shape \(real.shapeChanges) 次, 哈希 \(real.classifications) 次, "
+        + String(format: "单次中位 %.2fms 最大 %.2fms", cost[cost.count / 2], cost[cost.count - 1]))
+    log("cursor check: \(failures == 0 ? "全部通过" : "\(failures) 项未通过")")
+    return failures == 0
+}

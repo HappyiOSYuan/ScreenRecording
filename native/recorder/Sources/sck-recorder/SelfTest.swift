@@ -229,7 +229,7 @@ final class SelfTest {
             if let ty = o["type"] as? String {
                 if ty == "window" {
                     wins.append((o["t"] as! Double, o["x"] as! Double, o["y"] as! Double, o["w"] as! Double, o["h"] as! Double))
-                } else {
+                } else if ty == "down" || ty == "up" {
                     clicks.append((o["t"] as! Double, ty, o["x"] as! Double, o["y"] as! Double))
                 }
                 continue
@@ -280,6 +280,7 @@ final class SelfTest {
         // Child-process checks first: they must run before this process has used ScreenCaptureKit itself
         // (afterwards the child's capture start hangs on this machine; the real parent, Electron, never uses SCK).
         try await processPhase()
+        pass("光标样式识别 / 滚轮合并 (不弹窗部分)", runCursorCheck(), "逐项结果见 stderr; 可单独运行 selftest-cursor")
         setupWindow()
         try? await Task.sleep(nanoseconds: 500_000_000)
 
@@ -366,6 +367,7 @@ final class SelfTest {
 
         report["meta"] = m
         report["controlMeta"] = cm
+        try shapeLinesCheck(dir: mainDir, meta: m)
         pass("1 光标不在画面中 (含对照组)", cursorAbsent, "最大非白 \(maxHidden), 对照组最小 \(minControl)")
         pass("2 轨迹与 warp 对齐 ≤ 1px", maxErr <= 1.0, "最大误差 \(f2(maxErr)) px, 采样率 \(f2(rate)) Hz")
         pass("3 系统声音被录入", (report["audio"] as! [String: Any])["verdictCaptured"] as! Bool, "见第 3 节")
