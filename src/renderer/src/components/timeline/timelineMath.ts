@@ -111,6 +111,13 @@ export function snap(t: number, step = SNAP_STEP): number {
 /** 去掉浮点误差（0.1 + 0.2 之类）：保留 3 位小数 */
 export const tidy = (t: number): number => Math.round(t * 1000) / 1000
 
+/** 夹到 [lo, hi] 后取整到毫秒；取整越界就用边界的精确值。lo > hi（放不下）时取 hi */
+const clampTidy = (v: number, lo: number, hi: number): number =>
+  clamp(tidy(clamp(v, lo, hi)), Math.min(lo, hi), hi)
+
+/** 只抹掉浮点误差，不改变非整毫秒的值 */
+const denoise = (v: number): number => (Math.abs(tidy(v) - v) < 1e-9 ? tidy(v) : v)
+
 export interface Span {
   start: number
   end: number
@@ -142,31 +149,32 @@ export function zoomBounds(zooms: (Span & { id: string })[], id: string, trim: S
 export function clampMove(z: Span, delta: number, b: Bounds, grid = true): Span {
   const len = z.end - z.start
   if (b.hi - b.lo < len) return { start: z.start, end: z.end }
-  let start = grid ? snap(z.start + delta) : z.start + delta
-  start = clamp(start, b.lo, b.hi - len)
-  return { start: tidy(start), end: tidy(start + len) }
+  const max = b.hi - len
+  const start = Math.max(b.lo, clampTidy(grid ? snap(z.start + delta) : z.start + delta, b.lo, max))
+  // 顶到上界时终点直接取 b.hi，避免 (hi - len) + len 的误差
+  return { start, end: start >= max ? b.hi : Math.min(b.hi, denoise(start + len)) }
 }
 
 /** 拖起点：吸附，不短于 minLen，不越过下界 */
 export function clampResizeStart(z: Span, newStart: number, b: Bounds, minLen: number): Span {
-  const start = clamp(snap(newStart), Math.min(b.lo, z.start), z.end - minLen)
-  return { start: tidy(start), end: z.end }
+  const start = clampTidy(snap(newStart), Math.min(b.lo, z.start), z.end - minLen)
+  return { start, end: z.end }
 }
 
 /** 拖终点：吸附，不短于 minLen，不越过上界 */
 export function clampResizeEnd(z: Span, newEnd: number, b: Bounds, minLen: number, grid = true): Span {
-  const end = clamp(grid ? snap(newEnd) : newEnd, z.start + minLen, Math.max(b.hi, z.end))
-  return { start: z.start, end: tidy(end) }
+  const end = clampTidy(grid ? snap(newEnd) : newEnd, z.start + minLen, Math.max(b.hi, z.end))
+  return { start: z.start, end }
 }
 
 /** 拖裁剪起点 */
 export function clampTrimStart(v: number, trim: Span, minLen: number): Span {
-  return { start: tidy(clamp(snap(v), 0, trim.end - minLen)), end: trim.end }
+  return { start: clampTidy(snap(v), 0, trim.end - minLen), end: trim.end }
 }
 
 /** 拖裁剪终点 */
 export function clampTrimEnd(v: number, trim: Span, duration: number, minLen: number): Span {
-  return { start: trim.start, end: tidy(clamp(snap(v), trim.start + minLen, duration)) }
+  return { start: trim.start, end: clampTidy(snap(v), trim.start + minLen, duration) }
 }
 
 export interface BlockRect {

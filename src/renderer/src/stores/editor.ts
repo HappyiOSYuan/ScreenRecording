@@ -229,7 +229,7 @@ export const useEditorStore = defineStore('editor', () => {
 
   /**
    * 改缩放片段（时间范围 / 倍数 / 焦点）。任何改动都把 origin 改为 'manual'。
-   * 时间范围：不越过相邻片段、不出 [0, 录制时长]、不短于 MIN_ZOOM_SECONDS。
+   * 时间范围：不越过相邻片段、不出 [0, 录制时长]、不短于 MIN_ZOOM_SECONDS；空隙放不下时不改起止。
    */
   function updateZoom(id: string, patch: ZoomPatch): void {
     const p = project.value
@@ -238,17 +238,20 @@ export const useEditorStore = defineStore('editor', () => {
     const others = p.zooms.filter((x) => x.id !== id)
     const lo = Math.max(0, ...others.filter((x) => x.start < z.start).map((x) => x.end))
     const hi = Math.min(duration.value, ...others.filter((x) => x.start > z.start).map((x) => x.start))
-    let start = patch.start ?? z.start
-    let end = patch.end ?? z.end
-    start = clamp(start, lo, hi - MIN_ZOOM_SECONDS)
-    end = clamp(end, lo + MIN_ZOOM_SECONDS, hi)
-    if (end - start < MIN_ZOOM_SECONDS) {
-      // 只动了一边：另一边让出最短时长
-      if (patch.start !== undefined && patch.end === undefined) start = end - MIN_ZOOM_SECONDS
-      else end = start + MIN_ZOOM_SECONDS
+    // 空隙放不下最短时长时起止保持原样，只应用倍数和焦点
+    if (hi - lo >= MIN_ZOOM_SECONDS - 1e-9) {
+      let start = patch.start ?? z.start
+      let end = patch.end ?? z.end
+      start = clamp(start, lo, hi - MIN_ZOOM_SECONDS)
+      end = clamp(end, lo + MIN_ZOOM_SECONDS, hi)
+      if (end - start < MIN_ZOOM_SECONDS) {
+        // 只动了一边：另一边让出最短时长
+        if (patch.start !== undefined && patch.end === undefined) start = end - MIN_ZOOM_SECONDS
+        else end = start + MIN_ZOOM_SECONDS
+      }
+      z.start = start
+      z.end = end
     }
-    z.start = start
-    z.end = end
     if (patch.scale !== undefined) {
       z.scale = round1(clamp(patch.scale, ZOOM_SCALE_RANGE.min, ZOOM_SCALE_RANGE.max))
     }
