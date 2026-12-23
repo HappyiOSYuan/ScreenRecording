@@ -147,6 +147,8 @@ export class RecorderService extends EventEmitter {
   /** shutdown() 之后不再启动任何一次性命令（否则 list 被结束后会重试，又留下新进程） */
   private closing = false
   private listClosed: Promise<void> | null = null
+  /** 进行中的读列表（含超时重试），期间的调用共用它 */
+  private listing: Promise<SourceList> | null = null
   /** 倒计时等「马上要录」的阶段：状态仍是 idle，但也不允许跑 list */
   private listLocks = 0
 
@@ -238,13 +240,21 @@ export class RecorderService extends EventEmitter {
     })
   }
 
+  /** 进行中再调用不另起子进程，拿到同一份结果（listChild 只能管住一个子进程）。 */
   async listSources(thumbDir?: string): Promise<SourceList> {
+    if (!this.canList()) return this.cachedOrDegraded()
+    this.listing ??= this.readSources(thumbDir).finally(() => {
+      this.listing = null
+    })
+    return this.listing
+  }
+
+  private async readSources(thumbDir?: string): Promise<SourceList> {
     const parse = (r: Record<string, unknown>): SourceList => ({
       displays: (r['displays'] ?? []) as SourceList['displays'],
       windows: (r['windows'] ?? []) as SourceList['windows']
     })
     const t = this.opts.listTimeoutMs
-    if (!this.canList()) return this.cachedOrDegraded()
     try {
       const r = parse(await this.runOnce(thumbDir ? ['list', '--thumbnails', thumbDir] : ['list'], t))
       this.lastSources = r
