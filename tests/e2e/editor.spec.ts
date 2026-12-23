@@ -239,6 +239,8 @@ test('播放 2 秒时间前进约 2 秒；跳到 1.85 秒的预览与导出帧�
   await ready(win)
   await expect(win.page.locator('#time-current')).toHaveText('00:00.0')
 
+  // 静音播放：有声时要等声音设备启动，蓝牙耳机会让起播慢 0.4–0.9 秒，这里只测播放本身
+  await win.page.locator('video').evaluate((v: HTMLVideoElement) => void (v.muted = true))
   await win.page.locator('#play-btn').click()
   await expect.poll(() => store(win.page, (s) => s.playing)).toBe(true)
   await win.page.waitForTimeout(2000)
