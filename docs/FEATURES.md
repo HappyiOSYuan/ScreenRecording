@@ -12,7 +12,7 @@
 - [x] 能不能录到系统声音 → Electron 有音轨但全静音；改用 ScreenCaptureKit 已录到
 - [x] 鼠标时间戳能不能和视频帧对齐 → 能
 
-**结论（2026-12-17）：录制用 Swift 命令行程序（ScreenCaptureKit），其余 Electron。** 验证见 spike/sck-recorder/selftest-out/report.md：
+**结论（2026-12-17）：录制用 Swift 命令行程序（ScreenCaptureKit），其余 Electron。** 验证代码已删除，见提交 b0dd6f3 的 spike/sck-recorder：
 - showsCursor=false 画面无光标（对照组有）
 - 系统声音录入（出声 -30 dBFS / 静音 -120 dBFS）
 - 鼠标轨迹 120 Hz，与画面同一时钟，坐标误差 0 px

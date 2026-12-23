@@ -6,8 +6,7 @@ release/
 *.log
 .DS_Store
 DesignMockups/
-spike/**/results/
-spike/**/selftest-out/
+spike/
 reference/
 test-results/
 playwright-report/

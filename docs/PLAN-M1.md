@@ -1,7 +1,7 @@
 # M1 计划：录制 → 自动缩放 → 导出
 
 > 版本 v0.1 · 2026-12-17
-> 依据：docs/FEATURES.md（M1 清单）、spike/capture-check（Electron 录屏验证）、spike/sck-recorder（Swift 录制验证）
+> 依据：docs/FEATURES.md（M1 清单）、spike/capture-check（Electron 录屏验证）、spike/sck-recorder（Swift 录制验证）（验证代码已删除，见提交 b0dd6f3 的 spike/）
 > 参考：Recordly 2.0（AGPL-3.0，只借鉴思路，不复制代码）
 
 ---
