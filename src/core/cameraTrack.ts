@@ -83,6 +83,9 @@ export function buildCameraTrack(input: CameraInput, opts: CameraOptions = {}): 
   let zi = 0
   const typing = typingSegments(input.keys ?? []).map((seg) => ({ ...seg, carets: resolveSegmentCarets(seg.keys) }))
   let ti = 0
+  // 打字段内的按键下标：ki 是第 kiSeg 段里第一个（从 1 起）时间晚于 t 的按键；t 单调，只前进不回头
+  let kiSeg = -1
+  let ki = 1
 
   for (let i = 0; i < count; i++) {
     const t = i * dt
@@ -103,11 +106,13 @@ export function buildCameraTrack(input: CameraInput, opts: CameraOptions = {}): 
           // 打字段内：取 t 之前最后一个按键的有效插入点（自己的，没有则取段内时间最近的），t 之前没有按键则取段内第一个
           const ks = typing[ti].keys
           const eff = typing[ti].carets
-          let c: KeyEvent['caret'] | undefined
-          for (let n = 0; n < ks.length; n++) {
-            if (ks[n].t > t && c) break
-            c = eff[n]
+          // 插入点整段要么全有要么全无（resolveSegmentCarets），所以取 ki 的前一个即可
+          if (kiSeg !== ti) {
+            kiSeg = ti
+            ki = 1
           }
+          while (ki < ks.length && !(ks[ki].t > t)) ki++
+          const c = eff[ki - 1]
           if (c) target = { x: c.x, y: c.y + c.h / 2 }
         }
         if (target || cursor.count > 0) {
