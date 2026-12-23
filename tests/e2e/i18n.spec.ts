@@ -102,11 +102,11 @@ async function expectEnglishAndFits(page: Page, name: string): Promise<void> {
 }
 
 /** 设备名是系统给的数据：换成英文名，免得和界面文字混在一起 */
-async function stubPermissions(microphone = 'granted', screen = true): Promise<void> {
+async function stubPermissions(microphone = 'granted', screen = true, micName = 'Test Microphone'): Promise<void> {
   await (app as ElectronApplication).evaluate(({ ipcMain }, o) => {
     ipcMain.removeHandler('recorder:permissions')
-    ipcMain.handle('recorder:permissions', () => ({ screen: o.screen, accessibility: true, microphone: o.microphone, micName: 'Test Microphone' }))
-  }, { microphone, screen })
+    ipcMain.handle('recorder:permissions', () => ({ screen: o.screen, accessibility: true, microphone: o.microphone, micName: o.micName }))
+  }, { microphone, screen, micName })
 }
 
 async function pushState(state: Record<string, unknown>): Promise<void> {
@@ -158,6 +158,12 @@ test('英文控制条：横排、窗口面板、竖排、录制中、出错卡�
   await expect(hud.locator('#mic-note')).toBeVisible()
   await expect(hud.locator('html')).toHaveAttribute('lang', 'en')
   await expectEnglishAndFits(hud, 'hud-mic-denied')
+  if (process.platform !== 'win32') {
+    await stubPermissions('granted', true, '')
+    await hud.reload()
+    await expect(hud.locator('#mic-note')).toHaveText('No microphone found. Recording without the microphone.')
+    await expectEnglishAndFits(hud, 'hud-mic-no-device')
+  }
   await stubPermissions()
   await hud.reload()
   await expect(hud.locator('#record-btn')).toContainText('Record')

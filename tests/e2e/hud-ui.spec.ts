@@ -1,6 +1,6 @@
 // T5b：控制条 / 窗口列表 / 倒计时 / 录制中长条 / 录制出错 / 权限引导 的界面截图（不做像素比对，供主控审）。
 // 截图在 test-results/t5b/{light,dark}/ 下。用 fake-recorder 驱动状态。
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
@@ -24,7 +24,7 @@ test.afterEach(async () => {
   rmSync(tmp, { recursive: true, force: true })
 })
 
-async function launch(mode: string): Promise<void> {
+async function launch(mode: string, env: Record<string, string> = {}): Promise<void> {
   app = await electron.launch({
     args: [ROOT, ...isolatedUserData()],
     env: {
@@ -32,7 +32,8 @@ async function launch(mode: string): Promise<void> {
       ...isolatedLogEnv(),
       SCREENRECORDING_RECORDINGS_ROOT: join(tmp, 'rec'),
       SCREENRECORDING_RECORDER_BIN: FAKE,
-      FAKE_RECORDER_MODE: mode
+      FAKE_RECORDER_MODE: mode,
+      ...env
     }
   })
   // 等主进程启动完（控制条出现）再往下：测试会替换主进程的 IPC 处理器，抢在主进程注册之前替换会让主进程注册时抛错、整个启动中断（没有任何窗口）
@@ -631,6 +632,53 @@ test('倒计时开始时控制条获得键盘焦点：不用先点长条，Esc �
   expect(await hudVisibleNow()).toBe(true)
 })
 
+test('没有麦克风设备：提示随开关和设备插拔出现、消失（横排、竖排），录制不带 --mic', async () => {
+  test.skip(process.platform === 'win32', 'Windows 上没有设备时录制程序报 denied，由单元测试覆盖')
+  const noMic = join(tmp, 'no-mic')
+  const calls = join(tmp, 'calls.jsonl')
+  writeFileSync(noMic, '')
+  await launch('normal', { FAKE_RECORDER_NO_MIC_FILE: noMic, FAKE_RECORDER_CALLS_FILE: calls })
+  const hud = await viewPage('hud')
+  const note = hud.locator('#mic-note')
+  const sw = hud.locator('#mic-switch')
+  const deviceChange = (): Promise<boolean> => hud.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange')))
+  await expect(note).toHaveText('未检测到麦克风，本次录制不含麦克风')
+  await expect(sw).toBeEnabled()
+  await sw.click()
+  await expect(note).toHaveCount(0)
+  await sw.click()
+  await expect(note).toBeVisible()
+
+  // 插上设备：提示消失，设备名出现；再拔掉：提示回来
+  rmSync(noMic)
+  await deviceChange()
+  await expect(note).toHaveCount(0)
+  await expect(hud.locator('#mic-name')).toHaveText('测试麦克风')
+  writeFileSync(noMic, '')
+  await deviceChange()
+  await expect(note).toBeVisible()
+
+  // 竖排
+  await hud.evaluate(async () => {
+    const api = (window as unknown as { api: { hud: { dragStart(): void; dragMove(a: number, b: number, c: number, d: number): void; dragEnd(): Promise<unknown> } } }).api.hud
+    api.dragStart()
+    api.dragMove(0, 0, window.screen.availWidth - 10, window.screen.availHeight / 2)
+    await api.dragEnd()
+  })
+  await expect(hud.locator('#hud-card')).toHaveClass(/v-right/)
+  await expect(note).toHaveCount(1) // 横排的胶囊退场后只剩竖排这一个
+  await expect(note).toHaveText('未检测到麦克风，本次录制不含麦克风')
+  await sw.click()
+  await expect(note).toHaveCount(0)
+  await sw.click()
+
+  await hud.locator('#record-btn').click()
+  await expect(hud.locator('#stop-btn')).toBeVisible({ timeout: 20000 })
+  const record = readFileSync(calls, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[]).find((c) => c[0] === 'record')
+  expect(record).toBeDefined()
+  expect(record).not.toContain('--mic')
+})
+
 test('权限引导：屏幕录制未开 / 辅助功能未开', async () => {
   test.skip(process.platform === 'win32', 'Windows 没有屏幕录制/辅助功能权限，权限窗口只显示麦克风且不拦录制')
   test.setTimeout(60000)
@@ -651,7 +699,7 @@ test('权限引导：屏幕录制未开 / 辅助功能未开', async () => {
   // 屏幕已开、辅助功能未开、麦克风未决定
   await (app as ElectronApplication).evaluate(({ ipcMain }) => {
     ipcMain.removeHandler('recorder:permissions')
-    ipcMain.handle('recorder:permissions', () => ({ screen: true, accessibility: false, microphone: 'notDetermined' }))
+    ipcMain.handle('recorder:permissions', () => ({ screen: true, accessibility: false, microphone: 'notDetermined', micName: '测试麦克风' }))
   })
   await perms.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect(perms.locator('#perm-screen')).toHaveAttribute('data-granted', 'true')
@@ -705,13 +753,13 @@ test('画板截图：1 2 3 4 5 6 9 10（workArea 1280×713）', async () => {
   await hud.locator('#mic-switch').click()
 
   // 3：麦克风未授权
-  await setPerms({ screen: true, accessibility: true, microphone: 'denied' })
+  await setPerms({ screen: true, accessibility: true, microphone: 'denied', micName: '测试麦克风' })
   await hud.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect(hud.locator('#mic-note')).toBeVisible()
   await expect(hud.locator('#mic-switch')).toBeDisabled()
   await expect(hud.locator('#record-btn')).toBeEnabled()
   await boardShot(hud, '3')
-  await setPerms({ screen: true, accessibility: true, microphone: 'granted' })
+  await setPerms({ screen: true, accessibility: true, microphone: 'granted', micName: '测试麦克风' })
   await hud.waitForTimeout(500)
   await hud.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect(hud.locator('#mic-note')).toHaveCount(0)

@@ -11,6 +11,7 @@ import {
   type RecorderStateInfo,
   type SourceList
 } from '@shared/ipc'
+import { micProblem, type MicProblem } from '@shared/mic'
 import { log } from '../logger'
 import type { RecorderService, SessionResult } from './RecorderService'
 
@@ -65,20 +66,25 @@ export function registerRecorderIpc(service: RecorderService, ui: RecorderUi, th
       }
       // 先授权再录：授权框在录制中弹出会打断 ScreenCaptureKit 的流（-3805）
       let mic = options.mic
-      let micSkipped = false
+      let micSkipped: MicProblem | undefined
       if (mic) {
-        let status = perms.microphone
-        if (status === 'notDetermined') {
+        let current = perms
+        if (current.microphone === 'notDetermined') {
           try {
-            status = (await service.requestPermission('microphone')).microphone
+            current = await service.requestPermission('microphone')
           } catch (err) {
             log.warn(`请求麦克风权限失败：${String(err)}`)
           }
         }
-        if (status !== 'granted') {
+        const problem = micProblem(current, process.platform) ?? (current.microphone === 'granted' ? null : 'unauthorized')
+        if (problem) {
           mic = false
-          micSkipped = true
-          log.info(`麦克风未授权（${status}），本次录制不含麦克风`)
+          micSkipped = problem
+          log.info(
+            problem === 'no-device'
+              ? '没有麦克风设备，本次录制不含麦克风'
+              : `麦克风未授权（${current.microphone}），本次录制不含麦克风`
+          )
         }
       }
       if (service.state === 'error') service.reset()

@@ -11,6 +11,7 @@ const table: Record<string, string> = {
   窗口列表: 'Windows',
   无标题: 'Untitled',
   '麦克风未授权，本次录制不含麦克风': 'No microphone access. Recording without the microphone.',
+  '未检测到麦克风，本次录制不含麦克风': 'No microphone found. Recording without the microphone.',
   录制已中断: 'Recording interrupted',
   录制没能开始: 'Recording didn’t start',
   打开已保存内容: 'Open saved recording',

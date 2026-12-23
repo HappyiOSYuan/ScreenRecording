@@ -13,7 +13,8 @@
 //   stop-deaf     忽略 stop 和 SIGTERM（要 SIGKILL）
 //   list-hang     list 命令挂住不返回（带 --thumbnails 时挂；FAKE_RECORDER_LIST_HANG=always 则一直挂）
 //   error-stop    started 后 FAKE_RECORDER_ERROR_AFTER_MS（默认 300）毫秒发 stopped(reason=error:…-3805…) 并退出
-// 其余环境变量：FAKE_RECORDER_ARGV_FILE 把收到的参数写到该文件（JSON）
+// 其余环境变量：FAKE_RECORDER_NO_MIC_FILE 该文件存在时 permissions 不给 micName（没有麦克风设备）
+//   FAKE_RECORDER_ARGV_FILE 把收到的参数写到该文件（JSON）
 //   FAKE_RECORDER_PID_FILE     每次启动追加一行自己的 pid（测试用来确认子进程已被结束）
 //   FAKE_RECORDER_CALLS_FILE   每次调用追加一行 JSON（[cmd, ...args]），看调用顺序
 //   FAKE_RECORDER_ACCESSIBILITY=denied  permissions 里 accessibility=false，record 时发没有点击监听的 warning
@@ -80,7 +81,9 @@ if (cmd === 'list') {
   if (arg('--request') === 'microphone' && process.env.FAKE_RECORDER_STATE_FILE) {
     writeFileSync(process.env.FAKE_RECORDER_STATE_FILE, 'requested')
   }
-  emit({ event: 'permissions', screen: mode !== 'no-screen', accessibility, microphone: micState(), micName: '测试麦克风' })
+  const noMic = process.env.FAKE_RECORDER_NO_MIC_FILE
+  const micName = noMic && existsSync(noMic) ? undefined : '测试麦克风'
+  emit({ event: 'permissions', screen: mode !== 'no-screen', accessibility, microphone: micState(), micName })
 } else if (cmd === 'record') {
   const out = arg('--out')
   if (!out) {

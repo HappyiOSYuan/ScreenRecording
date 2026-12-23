@@ -4,6 +4,7 @@
 import { getLang, nativeText, t } from '../i18n'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { DisplayInfo, HudMode, HudOrientation, HudPlacement, PermissionStatus, RecorderStateInfo, WindowInfo } from '@shared/ipc'
+import { micProblem, type MicProblem } from '@shared/mic'
 import ErrorCard from '../components/hud/ErrorCard.vue'
 import WindowDrawer from '../components/hud/WindowDrawer.vue'
 import HudToolbar from '../components/hud/HudToolbar.vue'
@@ -25,7 +26,8 @@ const micName = computed(() => (deviceName.value ? nativeText(deviceName.value) 
 const perms = ref<PermissionStatus | null>(null)
 const info = ref<RecorderStateInfo>({ state: 'idle', sessionDir: null, startedAt: null, error: null })
 const starting = ref(false)
-const micNote = ref(false)
+/** 上次开始录制时麦克风被跳过的原因 */
+const micNote = ref<MicProblem>()
 const errorDismissed = ref(false)
 const elapsed = ref(0)
 const stageEl = ref<HTMLElement | null>(null)
@@ -63,10 +65,17 @@ const windowLabel = computed(() =>
 )
 // 窗口面板有内容可显示：读不到列表时显示提示；列表为空且没降级则不展开
 const panelVisible = computed(() => drawerOpen.value && (degraded.value || windows.value.length > 0))
-const micUnauthorized = computed(() => perms.value?.microphone === 'denied' || perms.value?.microphone === 'restricted')
+const currentMicProblem = computed(() => micProblem(perms.value, window.api.platform))
+const micUnauthorized = computed(() => currentMicProblem.value === 'unauthorized')
+/** 提示胶囊的原因；未授权优先，「没有设备」只在麦克风开着时提示 */
+const micNoticeReason = computed<MicProblem | null>(() => {
+  if (micUnauthorized.value || micNote.value === 'unauthorized') return 'unauthorized'
+  if (!mic.value) return null
+  return currentMicProblem.value ?? micNote.value ?? null
+})
 // 竖排：点「开始录制」进入倒计时的瞬间，提示胶囊先收起
 const showMicNotice = computed(
-  () => mode.value === 'card' && (micNote.value || micUnauthorized.value) && !(vertical.value && starting.value)
+  () => mode.value === 'card' && micNoticeReason.value !== null && !(vertical.value && starting.value)
 )
 const screenMissing = computed(() => window.api.platform !== 'win32' && perms.value !== null && !perms.value.screen)
 const canStart = computed(() => (source.value === 'display' ? displays.value.length > 0 : windowId.value !== null))
@@ -101,28 +110,35 @@ async function refreshSources(): Promise<void> {
   }
 }
 
+/** 只采用最后一次发起的读取结果：插拔时几次读取可能乱序返回 */
+let permissionsRead = 0
 async function refreshPermissions(): Promise<void> {
+  const read = ++permissionsRead
   try {
-    perms.value = await window.api.recorder.permissions()
+    const next = await window.api.recorder.permissions()
+    if (read !== permissionsRead) return
+    perms.value = next
+    // 有没有设备以最新读到的为准
+    if (micNote.value === 'no-device') micNote.value = undefined
   } catch {
     // 查不到时按「未知」处理：不禁用按钮
   }
 }
 
 async function refreshMicName(): Promise<void> {
-  try {
-    const named = perms.value?.micName?.trim()
-    if (named) {
-      deviceName.value = named
-      return
+  const read = permissionsRead
+  let name = perms.value?.micName?.trim() ?? ''
+  if (!name && currentMicProblem.value !== 'no-device') {
+    try {
+      const inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput')
+      const def = inputs.find((d) => d.deviceId === 'default') ?? inputs[0]
+      // i18n-ignore: 去掉系统给默认设备名加的前缀
+      name = (def?.label ?? '').replace(/^(默认|Default)\s*[-–—]\s*/, '').trim()
+    } catch {
+      name = ''
     }
-    const inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput')
-    const def = inputs.find((d) => d.deviceId === 'default') ?? inputs[0]
-    // i18n-ignore: 去掉系统给默认设备名加的前缀
-    deviceName.value = (def?.label ?? '').replace(/^(默认|Default)\s*[-–—]\s*/, '').trim()
-  } catch {
-    deviceName.value = ''
   }
+  if (read === permissionsRead) deviceName.value = name
 }
 
 let lastRefresh = 0
@@ -134,6 +150,32 @@ function refreshAll(): void {
   if (mode.value === 'card') void refreshSources()
   void refreshPermissions().then(refreshMicName)
 }
+
+// ---- 设备插拔 ----
+// 等事件停下来再读（插拔会连发几次，最后一次变化不能丢，所以不走 refreshAll 的节流）。
+// 倒计时、录制中、出错卡不读，记下来回到录制前的卡片再读。
+const DEVICE_SETTLE_MS = 400
+let deviceTimer: ReturnType<typeof setTimeout> | undefined
+let devicesDirty = false
+const idleCard = computed(() => mode.value === 'card' && !starting.value && info.value.state !== 'starting')
+
+function readDevices(): void {
+  clearTimeout(deviceTimer)
+  deviceTimer = setTimeout(() => {
+    if (!devicesDirty || !idleCard.value) return
+    devicesDirty = false
+    void refreshPermissions().then(refreshMicName)
+  }, DEVICE_SETTLE_MS)
+}
+
+function onDeviceChange(): void {
+  devicesDirty = true
+  readDevices()
+}
+
+watch(idleCard, (idle) => {
+  if (idle && devicesDirty) readDevices()
+})
 
 function onVisibility(): void {
   if (document.visibilityState === 'visible') refreshAll()
@@ -166,11 +208,11 @@ async function start(): Promise<void> {
       ? { window: windowId.value as number }
       : { display: (displays.value.find((d) => d.main) ?? displays.value[0]).id }
   starting.value = true
-  micNote.value = false
+  micNote.value = undefined
   if (vertical.value) panelOpen.value = false // 竖排：倒计时开始前先收起抽屉
   try {
     const r = await window.api.recorder.begin({ target, mic: mic.value, systemAudio: true })
-    micNote.value = !!r.micSkipped
+    micNote.value = r.micSkipped
   } catch {
     // 失败由 RecorderService 的 error 状态呈现
   } finally {
@@ -334,6 +376,7 @@ onMounted(async () => {
   window.addEventListener('mousemove', onPointerMove)
   window.addEventListener('pointerdown', onDragDown)
   document.addEventListener('visibilitychange', onVisibility)
+  navigator.mediaDevices.addEventListener('devicechange', onDeviceChange)
   if (stageEl.value) {
     observer = new ResizeObserver(() => reportLayout())
     observer.observe(stageEl.value)
@@ -353,6 +396,8 @@ onUnmounted(() => {
   window.removeEventListener('pointerdown', onDragDown)
   endDrag()
   document.removeEventListener('visibilitychange', onVisibility)
+  navigator.mediaDevices.removeEventListener('devicechange', onDeviceChange)
+  clearTimeout(deviceTimer)
   observer?.disconnect()
   if (timer) clearInterval(timer)
 })
@@ -376,7 +421,7 @@ onUnmounted(() => {
     >
       <!-- 横排：提示、抽屉在长条上方 -->
       <Transition name="float">
-        <MicNotice v-if="!vertical && showMicNotice" data-hud-content />
+        <MicNotice v-if="!vertical && showMicNotice" :reason="micNoticeReason!" data-hud-content />
       </Transition>
 
       <Transition name="panel">
@@ -395,7 +440,7 @@ onUnmounted(() => {
       <Transition name="panel-v">
         <div v-if="vertical && panelVisible" :class="['side-col', { padded: showMicNotice }]">
           <Transition name="float-v">
-            <MicNotice v-if="showMicNotice" class="notice-above" data-hud-content />
+            <MicNotice v-if="showMicNotice" :reason="micNoticeReason!" class="notice-above" data-hud-content />
           </Transition>
           <WindowDrawer
             data-hud-content
@@ -434,7 +479,7 @@ onUnmounted(() => {
       >
         <template #mic-notice>
           <Transition name="float-v">
-            <MicNotice v-if="showMicNotice && !panelVisible" data-hud-content />
+            <MicNotice v-if="showMicNotice && !panelVisible" :reason="micNoticeReason!" data-hud-content />
           </Transition>
         </template>
       </HudToolbar>

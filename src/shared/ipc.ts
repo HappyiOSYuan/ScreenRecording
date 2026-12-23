@@ -1,3 +1,4 @@
+import type { MicProblem } from './mic'
 export const IPC = {
   getAppInfo: 'app:get-info',
   langGet: 'lang:get',
@@ -153,8 +154,8 @@ export interface BeginResult {
   started: boolean
   /** started 为 false 时的原因 */
   reason?: 'permission' | 'busy'
-  /** 勾了麦克风但没授权：本次录制不含麦克风 */
-  micSkipped?: boolean
+  /** 勾了麦克风但本次录制不含麦克风：没授权，或没有输入设备 */
+  micSkipped?: MicProblem
 }
 
 /** 录制程序的原始事件（见 native/recorder/PROTOCOL.md） */

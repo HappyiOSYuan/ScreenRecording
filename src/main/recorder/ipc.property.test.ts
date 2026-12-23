@@ -38,7 +38,8 @@ describe('属性：开始录制前的权限', () => {
         const status = (mic: PermissionStatus['microphone']): PermissionStatus => ({
           screen: cur.screen,
           accessibility: cur.accessibility,
-          microphone: mic
+          microphone: mic,
+          micName: 'Test Mic'
         })
         const service = {
           state: 'idle',

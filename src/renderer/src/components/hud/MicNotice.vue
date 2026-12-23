@@ -1,13 +1,18 @@
 <script setup lang="ts">
-// 麦克风未授权提示胶囊（画板 3）：浮在长条（或窗口面板）正上方。
+// 麦克风不可用提示胶囊（画板 3）：浮在长条（或窗口面板）正上方。
+import type { MicProblem } from '@shared/mic'
 import { t } from '../../i18n'
 import UiIcon from '../ui/UiIcon.vue'
+
+defineProps<{ reason: MicProblem }>()
 </script>
 
 <template>
   <div class="pill" role="status">
     <UiIcon name="circle-alert" :size="14" />
-    <span id="mic-note">{{ t('麦克风未授权，本次录制不含麦克风') }}</span>
+    <span id="mic-note">{{
+      reason === 'no-device' ? t('未检测到麦克风，本次录制不含麦克风') : t('麦克风未授权，本次录制不含麦克风')
+    }}</span>
   </div>
 </template>
 

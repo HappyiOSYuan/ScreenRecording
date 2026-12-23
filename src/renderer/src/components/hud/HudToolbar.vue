@@ -117,7 +117,7 @@ function onModeKey(e: KeyboardEvent, current: 'display' | 'window'): void {
         <span id="mic-name" :class="['mic-name', { off: !mic || micDisabled, vtip: vertical }]" :title="vertical ? undefined : micName">{{ micName }}</span>
         <UiSwitch id="mic-switch" v-model="mic" :label="t('麦克风')" :disabled="micDisabled || locked" />
       </div>
-      <!-- 竖排：未展开抽屉时，麦克风未授权提示放在麦克风组内侧 -->
+      <!-- 竖排：未展开抽屉时，麦克风提示放在麦克风组内侧 -->
       <div v-if="vertical" class="v-notice-slot"><slot name="mic-notice" /></div>
     </div>
     <span class="divider" />
