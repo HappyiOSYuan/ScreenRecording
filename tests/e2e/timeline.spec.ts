@@ -360,6 +360,16 @@ test('播放头：点击刻度尺定位、拖动实时预览；缩放档位与�
     // 拖动中预览已经跟随
     await expect.poll(() => store(page, (s) => s.currentTime)).toBeLessThan(2.0)
   })
+  // 松手时可能还有一次较早位置的跳转没完成，它结束时会短暂写回旧时间；
+  // 视频停在最后位置、不再跳转时才算收敛
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const v = document.querySelector('video') as HTMLVideoElement
+        return !v.seeking && v.currentTime > 1.2 && v.currentTime < 1.8
+      })
+    )
+    .toBe(true)
   const t = await store(page, (s) => s.currentTime)
   expect(t).toBeGreaterThan(1.2)
   expect(t).toBeLessThan(1.8)
