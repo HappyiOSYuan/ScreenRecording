@@ -6,6 +6,7 @@ import {
   activeRipples,
   buildCameraTrack,
   buildCursorTrack,
+  cursorTrackOptions,
   createProject,
   parseCursorJsonl,
   recordingDuration,
@@ -128,7 +129,7 @@ const api: HarnessApi = {
     const frameW = meta.sizePixels.w
     const frameH = meta.sizePixels.h
     const out = outputSize('1080p', frameW, frameH)
-    const cursorTrack = buildCursorTrack(telemetry.samples, { smoothing: project.cursor.smoothing })
+    const cursorTrack = buildCursorTrack(telemetry.samples, cursorTrackOptions(telemetry, project.cursor, meta))
     const cameraTrack = buildCameraTrack({
       zooms: project.zooms,
       cursor: cursorTrack,

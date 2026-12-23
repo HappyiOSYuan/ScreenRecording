@@ -7,6 +7,7 @@ import {
   buildCameraTrack,
   buildCursorTrack,
   createProject,
+  cursorTrackOptions,
   parseCursorJsonl,
   parseProject,
   recordingDuration
@@ -114,11 +115,14 @@ export const useEditorStore = defineStore('editor', () => {
   /** 当前时间相对裁剪起点（显示用，夹在 0..总时长） */
   const relativeTime = computed(() => clamp(currentTime.value - trim.value.start, 0, trimDuration.value))
 
-  // 光标轨迹：只依赖录制数据和「平滑」；镜头：只依赖缩放片段、光标轨迹、画面尺寸、时长。
+  // 光标轨迹：只依赖录制数据、「平滑」和「静止时隐藏」；镜头：只依赖缩放片段、光标轨迹、画面尺寸、时长。
   // 与导出（exporter.ts）使用同样的构建函数和参数；trim 不影响镜头模拟（镜头始终从 0 起算），所以不放进依赖。
   const cursorTrack = computed(() =>
-    telemetry.value && project.value
-      ? buildCursorTrack(telemetry.value.samples, { smoothing: project.value.cursor.smoothing })
+    telemetry.value && project.value && meta.value
+      ? buildCursorTrack(
+          telemetry.value.samples,
+          cursorTrackOptions(telemetry.value, project.value.cursor, meta.value)
+        )
       : null
   )
   const cameraTrack = computed(() =>
@@ -334,7 +338,8 @@ export const useEditorStore = defineStore('editor', () => {
     p.cursor = {
       size: clamp(next.size, 1.0, 2.5),
       smoothing: clamp(next.smoothing, 0, 1),
-      click: next.click
+      click: next.click,
+      hideWhenIdle: next.hideWhenIdle
     }
     touch()
   }

@@ -53,7 +53,7 @@ export interface CompositorOptions {
 const DEFAULT_STYLE: CompositorStyle = {
   background: { type: 'color', value: '#000000' },
   frame: { padding: 0.08, radius: 12, shadow: 0.5 },
-  cursor: { size: 1.5, smoothing: 0.5, click: 'ripple' }
+  cursor: { size: 1.5, smoothing: 0.5, click: 'ripple', hideWhenIdle: true }
 }
 
 function sourceSize(s: SourceImage): { w: number; h: number } {

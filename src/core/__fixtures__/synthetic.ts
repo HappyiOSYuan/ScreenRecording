@@ -47,7 +47,7 @@ export function synthTelemetry(
     samples[i] = { t, x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, buttons: 0 }
   }
   clicks.sort((a, b) => a.t - b.t)
-  return { samples, clicks, windowFrames: [], keys: [] }
+  return { samples, clicks, windowFrames: [], keys: [], cursorImages: [], shapes: [], scrolls: [] }
 }
 
 /** 只有鼠标缓慢漂移、没有点击、没有长停留的轨迹（每 0.3s 移动超过阈值）。 */
@@ -58,7 +58,7 @@ export function synthRestless(duration: number, hz = 120): Telemetry {
     const t = i / hz
     samples.push({ t, x: 200 + t * 300, y: 300 + Math.sin(t * 5) * 100, buttons: 0 })
   }
-  return { samples, clicks: [], windowFrames: [], keys: [] }
+  return { samples, clicks: [], windowFrames: [], keys: [], cursorImages: [], shapes: [], scrolls: [] }
 }
 
 /** 序列化成 cursor.jsonl 文本（用于解析性能测试）。 */

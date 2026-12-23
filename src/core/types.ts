@@ -32,12 +32,59 @@ export interface KeyEvent {
   caret?: { x: number; y: number; w: number; h: number }
 }
 
+/** 光标样式名。除 custom 外都有矢量图（由本应用自己画）。 */
+export type CursorKind =
+  | 'arrow'
+  | 'ibeam'
+  | 'pointer'
+  | 'openHand'
+  | 'closedHand'
+  | 'crosshair'
+  | 'notAllowed'
+  | 'resizeEW'
+  | 'resizeNS'
+  | 'resizeNWSE'
+  | 'resizeNESW'
+  | 'custom'
+
+/** 光标图像定义。id 是本次录制内的编号；宽高和热点单位是点。 */
+export interface CursorImage {
+  t: number
+  id: number
+  kind: CursorKind
+  w: number
+  h: number
+  hx: number
+  hy: number
+  /** base64 PNG，只有 custom 才有 */
+  png?: string
+}
+
+/** 样式变化。id 为 null 表示箭头（隐藏时、或引用的图像不可用时） */
+export interface ShapeEvent {
+  t: number
+  id: number | null
+  hidden: boolean
+}
+
+export interface ScrollEvent {
+  t: number
+  x: number
+  y: number
+  dx: number
+  dy: number
+}
+
 export interface Telemetry {
   samples: CursorSample[]
   clicks: ClickEvent[]
   windowFrames: WindowFrameSample[]
   /** 按键事件（旧录制没有，为空数组） */
   keys: KeyEvent[]
+  /** 光标图像、样式变化、滚轮（旧录制没有，为空数组） */
+  cursorImages: CursorImage[]
+  shapes: ShapeEvent[]
+  scrolls: ScrollEvent[]
 }
 
 /** meta.json（字段来自 sck-recorder 的输出） */
@@ -97,6 +144,8 @@ export interface CursorSettings {
   size: number
   smoothing: number
   click: 'ripple' | 'none'
+  /** 静止时隐藏光标 */
+  hideWhenIdle: boolean
 }
 
 export interface ExportSettings {

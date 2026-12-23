@@ -16,7 +16,7 @@ export const PROJECT_VERSION = 1
 
 export const DEFAULT_BACKGROUND: BackgroundSettings = { type: 'gradient', value: 'preset-3' }
 export const DEFAULT_FRAME: FrameSettings = { padding: 0.08, radius: 12, shadow: 0.5 }
-export const DEFAULT_CURSOR: CursorSettings = { size: 1.5, smoothing: 0.5, click: 'ripple' }
+export const DEFAULT_CURSOR: CursorSettings = { size: 1.5, smoothing: 0.5, click: 'ripple', hideWhenIdle: true }
 export const DEFAULT_EXPORT: ExportSettings = { preset: '1080p' }
 
 export class ProjectError extends Error {}
@@ -140,7 +140,9 @@ export function parseProject(json: unknown): Project {
     cursor: {
       size: num(cu.size, DEFAULT_CURSOR.size),
       smoothing: num(cu.smoothing, DEFAULT_CURSOR.smoothing),
-      click: oneOf(cu.click, ['ripple', 'none'] as const, DEFAULT_CURSOR.click)
+      click: oneOf(cu.click, ['ripple', 'none'] as const, DEFAULT_CURSOR.click),
+      // 旧工程没有这个字段：保持关闭（新建工程才默认开启）
+      hideWhenIdle: typeof cu.hideWhenIdle === 'boolean' ? cu.hideWhenIdle : false
     },
     export: { preset: oneOf(ex.preset, ['1080p', 'source'] as const, DEFAULT_EXPORT.preset) }
   }
@@ -162,7 +164,12 @@ export function serializeProject(p: Project): string {
     })),
     background: { type: p.background.type, value: p.background.value },
     frame: { padding: p.frame.padding, radius: p.frame.radius, shadow: p.frame.shadow },
-    cursor: { size: p.cursor.size, smoothing: p.cursor.smoothing, click: p.cursor.click },
+    cursor: {
+      size: p.cursor.size,
+      smoothing: p.cursor.smoothing,
+      click: p.cursor.click,
+      hideWhenIdle: p.cursor.hideWhenIdle
+    },
     export: { preset: p.export.preset }
   }
   return JSON.stringify(ordered, null, 2) + '\n'

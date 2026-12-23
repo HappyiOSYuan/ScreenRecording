@@ -20,6 +20,7 @@ import {
   activeRipples,
   buildCameraTrack,
   buildCursorTrack,
+  cursorTrackOptions,
   parseCursorJsonl,
   recordingDuration,
   sampleCamera,
@@ -78,7 +79,7 @@ export async function exportVideo(opts: ExportOptions): Promise<ExportResult> {
   const total = Math.max(1, Math.ceil((trim.end - trim.start) * fps - 1e-9))
 
   // 时间线只构建一次，之后按时刻取样（纯函数，与预览一致）
-  const cursorTrack = buildCursorTrack(telemetry.samples, { smoothing: project.cursor.smoothing })
+  const cursorTrack = buildCursorTrack(telemetry.samples, cursorTrackOptions(telemetry, project.cursor, meta))
   const cameraTrack = buildCameraTrack({
     zooms: project.zooms,
     cursor: cursorTrack,

@@ -15,7 +15,7 @@ describe('project', () => {
     expect(p.trim.end).toBeGreaterThan(7)
     expect(p.background).toEqual({ type: 'gradient', value: 'preset-3' })
     expect(p.frame).toEqual({ padding: 0.08, radius: 12, shadow: 0.5 })
-    expect(p.cursor).toEqual({ size: 1.5, smoothing: 0.5, click: 'ripple' })
+    expect(p.cursor).toEqual({ size: 1.5, smoothing: 0.5, click: 'ripple', hideWhenIdle: true })
     expect(p.export).toEqual({ preset: '1080p' })
   })
 
@@ -36,6 +36,18 @@ describe('project', () => {
     expect(p.background.type).toBe('gradient')
     expect(p.cursor.click).toBe('ripple')
     expect(p.export.preset).toBe('1080p')
+  })
+
+  it('hideWhenIdle：旧工程缺字段为 false，有字段照读；序列化放在 click 之后', () => {
+    expect(PROJECT_VERSION).toBe(1)
+    expect(parseProject({ version: 1 }).cursor.hideWhenIdle).toBe(false)
+    expect(parseProject({ version: 1, cursor: { size: 2 } }).cursor.hideWhenIdle).toBe(false)
+    expect(parseProject({ version: 1, cursor: { hideWhenIdle: 'yes' } }).cursor.hideWhenIdle).toBe(false)
+    for (const v of [true, false]) {
+      const p = parseProject({ version: 1, cursor: { hideWhenIdle: v } })
+      expect(p.cursor.hideWhenIdle).toBe(v)
+      expect(Object.keys(JSON.parse(serializeProject(p)).cursor)).toEqual(['size', 'smoothing', 'click', 'hideWhenIdle'])
+    }
   })
 
   it('高版本报错；类型错误报错', () => {

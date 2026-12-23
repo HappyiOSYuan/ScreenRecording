@@ -67,7 +67,7 @@ function makeSource(): HTMLCanvasElement {
 const DEFAULT: CompositorStyle = {
   background: { type: 'gradient', value: 'preset-3' },
   frame: { padding: 0.08, radius: 12, shadow: 0.5 },
-  cursor: { size: 1.5, smoothing: 0.5, click: 'ripple' }
+  cursor: { size: 1.5, smoothing: 0.5, click: 'ripple', hideWhenIdle: true }
 }
 
 interface Scene {

@@ -43,7 +43,7 @@ describe('generateAutoZooms', () => {
     }
 
     it('鼠标静止 30 秒、无点击 → 0 个片段', () => {
-      const tel = { samples: still(30), clicks: [], windowFrames: [], keys: [] }
+      const tel = { samples: still(30), clicks: [], windowFrames: [], keys: [], cursorImages: [], shapes: [], scrolls: [] }
       expect(generateAutoZooms(tel, frame)).toHaveLength(0)
     })
 
@@ -56,7 +56,7 @@ describe('generateAutoZooms', () => {
         else if (t > 4.2) x = 100 + (t - 1.2) * 200
         samples.push({ t, x, y: 500, buttons: 0 })
       }
-      const zooms = generateAutoZooms({ samples, clicks: [], windowFrames: [], keys: [] }, { ...frame, duration: 10 })
+      const zooms = generateAutoZooms({ samples, clicks: [], windowFrames: [], keys: [], cursorImages: [], shapes: [], scrolls: [] }, { ...frame, duration: 10 })
       expect(zooms).toHaveLength(1)
       expect(zooms[0].start).toBeLessThan(3)
       expect(zooms[0].end).toBeGreaterThan(4.2)
@@ -69,7 +69,7 @@ describe('generateAutoZooms', () => {
           { t: 15, type: 'down' as const, button: 0, x: 800, y: 600, buttons: 1 },
           { t: 15.08, type: 'up' as const, button: 0, x: 800, y: 600, buttons: 0 }
         ],
-        windowFrames: [], keys: []
+        windowFrames: [], keys: [], cursorImages: [], shapes: [], scrolls: []
       }
       const zooms = generateAutoZooms(tel, frame)
       expect(zooms).toHaveLength(1)
@@ -91,7 +91,7 @@ describe('generateAutoZooms', () => {
       if (t > 3.0 && t < 3.6) x = 700
       samples.push({ t, x, y: 500, buttons: 0 })
     }
-    expect(generateAutoZooms({ samples, clicks: [], windowFrames: [], keys: [] }, frame)).toHaveLength(0)
+    expect(generateAutoZooms({ samples, clicks: [], windowFrames: [], keys: [], cursorImages: [], shapes: [], scrolls: [] }, frame)).toHaveLength(0)
   })
 
   it('开头 0.5s 内的点击不放大', () => {

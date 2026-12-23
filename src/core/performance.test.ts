@@ -3,7 +3,7 @@ import type { ClickEvent, CursorSample } from './types'
 import { toJsonl } from './__fixtures__/synthetic'
 import { generateAutoZooms } from './autoZoom'
 import { buildCameraTrack } from './cameraTrack'
-import { buildCursorTrack } from './cursorTrack'
+import { buildCursorTrack, cursorTrackOptions } from './cursorTrack'
 import { parseCursorJsonl } from './telemetry'
 
 describe('性能', () => {
@@ -25,11 +25,19 @@ describe('性能', () => {
         clicks.push({ t: tt + 0.08, type: 'up', button: 0, x, y, buttons: 0 })
       }
     }
-    const text = toJsonl({ samples, clicks, windowFrames: [], keys: [] })
+    const text = toJsonl({ samples, clicks, windowFrames: [], keys: [], cursorImages: [], shapes: [], scrolls: [] })
+    // 每 2s 换一次样式，其中一部分是隐藏
+    const shapeLines: string[] = ['{"t":0,"type":"cursorImage","id":0,"kind":"ibeam","w":9,"h":18,"hx":4,"hy":9}']
+    for (let t = 1; t < duration; t += 2) {
+      shapeLines.push(t % 10 === 1 ? `{"t":${t},"type":"shape","hidden":true}` : `{"t":${t},"type":"shape","id":0}`)
+    }
 
     const t0 = performance.now()
-    const tel = parseCursorJsonl(text)
-    const cursor = buildCursorTrack(tel.samples, { smoothing: 0.5 })
+    const tel = parseCursorJsonl(text + shapeLines.join('\n'))
+    const cursor = buildCursorTrack(
+      tel.samples,
+      cursorTrackOptions(tel, { smoothing: 0.5, hideWhenIdle: true }, { scale: 2 })
+    )
     const zooms = generateAutoZooms(tel, { frameW: 2560, frameH: 1600, duration })
     const camera = buildCameraTrack({ zooms, cursor, frameW: 2560, frameH: 1600, duration })
     const ms = performance.now() - t0
