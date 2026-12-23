@@ -92,4 +92,8 @@ Windows 版是 C# 程序 `native/recorder-win/`（Windows.Graphics.Capture + Med
 - **按键**：低级键盘钩子，只记时间；带 Ctrl / Alt / Win 的组合键和单独按 Shift、Ctrl、Alt、Win、CapsLock 不算。点击：低级鼠标钩子，只记左、右键，`buttons` 位掩码 1=左 2=右 4=中。安装失败时输出 `warning`（`mouse hook failed: clicks not recorded`），`meta.clickTap=false`。
 - **音频**：系统声音是 WASAPI loopback（AAC 立体声），麦克风是 WASAPI 捕获（AAC 单声道）。设备打不开时输出 `warning`（`system audio unavailable: ...` / `mic audio unavailable: ...`）并照常录，`started` 里 `systemAudio`/`mic` 是实际生效的。loopback 在系统静音时没有数据，程序用静音补齐时间线。`level` 的 dBFS 是该 100ms 窗口内的 RMS。
 - **编码**：Media Foundation Sink Writer，优先硬件 H.264（High，无 B 帧），不可用或第一帧写入失败时退回软件编码，`meta.encoder` = `hardware|software`。画面不含光标，Win11 上去掉黄框（`IsBorderRequired=false`），Win10 有黄框。窗口尺寸变化同样不处理。
+- **光标样式**：独立线程约 30Hz 调 `GetCursorInfo`。以下情况算隐藏：没有 `CURSOR_SHOWING`、带 `CURSOR_SUPPRESSED`（触摸或笔输入）、光标句柄为空（应用 `SetCursor(NULL)`）、图像全透明。系统光标按 `LoadCursor` 句柄对照：ARROW=`arrow`、IBEAM=`ibeam`、HAND=`pointer`、CROSS=`crosshair`、NO=`notAllowed`、SIZEWE=`resizeEW`、SIZENS=`resizeNS`、SIZENWSE=`resizeNWSE`、SIZENESW=`resizeNESW`。其余一律 `custom`；Windows 没有系统抓手，不会出现 `openHand`、`closedHand`。
+- **自定义光标图像**：支持 32 位带透明度、无透明度（按 AND 掩码）和单色光标。反色像素画成黑色并加 1 像素白边，此时图像四周各扩 1 像素，热点随之加 1。`w/h/hx/hy` = 像素 ÷ `meta.scale`（录制目标显示器的缩放，窗口移到别的显示器也不变），保留 4 位小数。最长边超过 256 像素（含白边）或超过 64 种时按 `arrow`。动画光标只取第一帧。读取或转换失败时按可见的 `arrow`，stderr 只记一次。
+- **滚轮**：低级鼠标钩子的 `WM_MOUSEWHEEL` / `WM_MOUSEHWHEEL`，一格（120）= 100 × `scale` 像素，触控板的小步长按比例换算，可能是小数。水平方向对系统值取反，使 `dx` 正 = 内容向右。两个轴是分开的消息，各自合并。鼠标钩子安装失败时没有滚轮行。
+- **自测**：另外检查光标图像转换、自建窗口切换光标和滚轮方向；会话做不到的项目记为「跳过」并写原因。
 - **meta 额外字段**：`platform`、`encoder`、`excludeMethod`（见上）。
