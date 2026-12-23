@@ -39,6 +39,10 @@ const api = {
     set: (setting: LangSetting): Promise<LangState> => ipcRenderer.invoke(IPC.langSet, setting),
     onState: (cb: (s: LangState) => void): (() => void) => subscribe(IPC.langState, cb)
   },
+  log: {
+    /** 自定义光标图像解码失败（按箭头画），记到主进程日志 */
+    badCursorImages: (ids: number[]): void => ipcRenderer.send(IPC.logBadCursorImages, ids)
+  },
   export: {
     chooseOutput: (defaultName: string): Promise<string | null> =>
       ipcRenderer.invoke(IPC.exportChooseOutput, defaultName),

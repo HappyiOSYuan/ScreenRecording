@@ -143,6 +143,9 @@ const meta = {
 }
 writeFileSync(join(dir, 'meta.json'), JSON.stringify(meta, null, 2) + '\n')
 
+// 纯灰画面：光标界面测试用，画面上只有背景和光标，便于按像素判断
+execFileSync(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=c=0x808080:s=${W}x${H}:r=10:d=${DURATION}`, '-vf', 'format=yuv420p', '-c:v', 'libx264', '-profile:v', 'high', '-bf', '0', '-g', '10', '-movflags', '+faststart', join(root, 'tests', 'fixtures', 'gray.mp4')], { stdio: 'inherit' })
+
 process.stdout.write(
   `fixture -> ${dir}\n  screen.mp4 ${statSync(out).size} bytes, frames ${probe.length}, max gap ${maxGap.toFixed(3)}s\n`
 )

@@ -9,6 +9,7 @@ import {
   cursorTrackOptions,
   createProject,
   parseCursorJsonl,
+  parseProject,
   recordingDuration,
   sampleCamera,
   sampleCursor
@@ -148,7 +149,8 @@ const api: HarnessApi = {
       outH: out.h,
       frameW,
       frameH,
-      pixelScale: meta.scale
+      pixelScale: meta.scale,
+      cursorImages: telemetry.cursorImages
     })
     comp.setStyle({ background: project.background, frame: project.frame, cursor: project.cursor })
 
@@ -204,7 +206,11 @@ onMounted(async () => {
   try {
     meta = JSON.parse(await loadText('meta.json')) as RecordingMeta
     cursorText = await loadText('cursor.jsonl')
-    project = createProject(meta, parseCursorJsonl(cursorText))
+    // 录制目录里有保存过的工程就用它（和编辑器一样），否则按新工程
+    project = await loadText('project.json').then(
+      (text) => parseProject(JSON.parse(text)),
+      () => createProject(meta, parseCursorJsonl(cursorText))
+    )
     ;(window as unknown as { __exportHarness: HarnessApi }).__exportHarness = api
     status.value = 'ready'
   } catch (err) {

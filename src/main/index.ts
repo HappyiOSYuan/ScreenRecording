@@ -68,6 +68,12 @@ ipcMain.handle(
   })
 )
 
+ipcMain.on(IPC.logBadCursorImages, (_e, ids: unknown) => {
+  if (!Array.isArray(ids)) return
+  const list = ids.filter((id) => Number.isInteger(id)).slice(0, 64)
+  log.warn(`cursor images failed to decode, drawing arrow instead: ${list.join(', ')}`)
+})
+
 let notifier: Notifier | null = null
 let updater: Updater | null = null
 registerExportIpc(() => notifier)

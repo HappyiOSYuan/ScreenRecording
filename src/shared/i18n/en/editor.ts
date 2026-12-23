@@ -47,6 +47,7 @@ const table: Record<string, string> = {
   画框与光标: 'Frame and cursor',
   画框: 'Frame',
   点击涟漪: 'Click ripple',
+  静止时隐藏光标: 'Hide cursor when idle',
   参数分页: 'Settings tabs',
   删除: 'Delete',
   开始: 'Start',

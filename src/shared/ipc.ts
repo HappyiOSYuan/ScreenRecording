@@ -10,6 +10,7 @@ export const IPC = {
   exportAbort: 'export:abort',
   exportReveal: 'export:reveal',
   exportReport: 'export:report',
+  logBadCursorImages: 'log:badCursorImages',
   updateGetState: 'update:get-state',
   updateCheck: 'update:check',
   updateDownload: 'update:download',

@@ -2,6 +2,7 @@
 // 合成器测试页：只在 index.html?harness=compositor 时渲染，供截图测试使用。
 import { onMounted, ref } from 'vue'
 import { createCompositor, type CompositorStyle, type RenderInput } from '../compositor'
+import { activeRipples, buildCursorTrack, cursorTrackOptions, parseCursorJsonl, sampleCursor } from '@core/index'
 
 const SRC_W = 2560
 const SRC_H = 1600
@@ -108,10 +109,48 @@ function readPixels(canvas: HTMLCanvasElement): Uint8ClampedArray {
   return ctx.getImageData(0, 0, c.width, c.height).data
 }
 
+/**
+ * 「只画箭头」的旧数据（只有位置和点击）走完整链路：解析 → 时间线（平滑 0、静止不隐藏）→ 合成。
+ * 结果与 1.2 版本画出的基准图逐像素比较（tests/fixtures/legacy-cursor/）。
+ */
+async function renderLegacy(canvas: HTMLCanvasElement): Promise<string[]> {
+  const lines: object[] = []
+  for (let i = 0; i <= 240; i++) {
+    const t = i / 120
+    lines.push({ t, x: 300 + t * 871.3, y: 250 + t * 512.7, buttons: t >= 1 && t <= 1.2 ? 1 : 0 })
+  }
+  for (const [t, type] of [[1, 'down'], [1.2, 'up']] as const) {
+    lines.push({ t, type, button: 'left', x: 300 + t * 871.3, y: 250 + t * 512.7, buttons: type === 'down' ? 1 : 0 })
+  }
+  const telemetry = parseCursorJsonl(lines.map((l) => JSON.stringify(l)).join('\n'))
+  const settings = { size: 1.5, smoothing: 0, click: 'ripple' as const, hideWhenIdle: false }
+  const track = buildCursorTrack(telemetry.samples, cursorTrackOptions(telemetry, settings, { scale: 2 }))
+  const comp = await createCompositor({ canvas, outW: 960, outH: 600, frameW: SRC_W, frameH: SRC_H, pixelScale: 2 })
+  const source = makeSource()
+  const cases = [
+    { t: 0.0123, size: 1.5, camera: { scale: 1, cx: 1280, cy: 800 } },
+    { t: 0.5371, size: 1, camera: { scale: 1, cx: 1280, cy: 800 } },
+    { t: 1.0917, size: 1.5, camera: { scale: 2.3, cx: 1350, cy: 850 } },
+    { t: 1.4149, size: 2.5, camera: { scale: 3, cx: 1550, cy: 970 } }
+  ]
+  const shots = cases.map((c) => {
+    comp.setStyle({ ...DEFAULT, cursor: { ...settings, size: c.size } })
+    comp.render({ source, camera: c.camera, cursor: sampleCursor(track, c.t), ripples: activeRipples(telemetry.clicks, c.t) })
+    return canvas.toDataURL('image/png')
+  })
+  comp.destroy()
+  return shots
+}
+
 onMounted(async () => {
   const params = new URLSearchParams(location.search)
   const sceneId = params.get('scene') ?? '1'
   const canvas = canvasEl.value!
+  if (sceneId === 'legacy') {
+    ;(window as unknown as { __legacyShots: string[] }).__legacyShots = await renderLegacy(canvas)
+    status.value = 'ready'
+    return
+  }
   const comp = await createCompositor({
     canvas,
     outW: OUT_W,

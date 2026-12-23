@@ -140,6 +140,10 @@ const ripple = computed({
   get: () => p.value.cursor.click === 'ripple',
   set: (on: boolean) => store.setCursor({ click: on ? 'ripple' : 'none' })
 })
+const hideWhenIdle = computed({
+  get: () => p.value.cursor.hideWhenIdle,
+  set: (on: boolean) => store.setCursor({ hideWhenIdle: on })
+})
 
 // ---- 紧凑布局分页 ----
 
@@ -232,9 +236,15 @@ watch(
           <UiSlider :model-value="r.value" :min="r.min" :max="r.max" :step="r.step" :label="r.label" @update:model-value="r.set" />
         </div>
       </div>
-      <div class="switch-row">
-        <span>{{ t('点击涟漪') }}</span>
-        <UiSwitch v-model="ripple" :label="t('点击涟漪')" />
+      <div class="switch-list">
+        <div class="switch-row">
+          <span>{{ t('点击涟漪') }}</span>
+          <UiSwitch v-model="ripple" :label="t('点击涟漪')" />
+        </div>
+        <div class="switch-row">
+          <span>{{ t('静止时隐藏光标') }}</span>
+          <UiSwitch v-model="hideWhenIdle" :label="t('静止时隐藏光标')" />
+        </div>
       </div>
     </div>
   </div>
@@ -325,6 +335,10 @@ watch(
       <div class="switch-row">
         <span>{{ t('点击涟漪') }}</span>
         <UiSwitch v-model="ripple" :label="t('点击涟漪')" />
+      </div>
+      <div class="switch-row">
+        <span>{{ t('静止时隐藏光标') }}</span>
+        <UiSwitch v-model="hideWhenIdle" :label="t('静止时隐藏光标')" />
       </div>
     </div>
   </template>
@@ -521,10 +535,11 @@ watch(
   background: var(--bg-subtle);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
-  padding: 9px 12px;
+  /* 面板高度固定：竖向间距收紧到两个开关行都放得下 */
+  padding: 7px 12px 6px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -532,7 +547,7 @@ watch(
 /* 光标大小 / 平滑并排；每个控件不足 110px 宽时自动上下排列 */
 .pair {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
   gap: 4px 10px;
 }
 .switch-row {
@@ -540,6 +555,13 @@ watch(
   align-items: center;
   justify-content: space-between;
   font-size: 12px;
+  gap: 10px;
+}
+.switch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 2px;
 }
 
 /* 紧凑布局 */

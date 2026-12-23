@@ -129,7 +129,8 @@ export async function exportVideo(opts: ExportOptions): Promise<ExportResult> {
       outH: out.h,
       frameW,
       frameH,
-      pixelScale: meta.scale
+      pixelScale: meta.scale,
+      cursorImages: telemetry.cursorImages
     })
     compositor.setStyle({ background: project.background, frame: project.frame, cursor: project.cursor })
 

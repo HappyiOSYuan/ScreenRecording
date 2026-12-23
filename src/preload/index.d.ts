@@ -39,6 +39,11 @@ export interface ExportApi {
   report(path: string, ok: boolean): Promise<void>
 }
 
+export interface LogApi {
+  /** 自定义光标图像解码失败（按箭头画），记到主进程日志 */
+  badCursorImages(ids: number[]): void
+}
+
 export interface UpdateApi {
   getState(): Promise<UpdateSnapshot>
   /** 手动检查；结果在 state 里 */
@@ -129,6 +134,7 @@ export interface Api {
   platform: string
   getAppInfo(): Promise<AppInfo>
   lang: LangApi
+  log: LogApi
   export: ExportApi
   update: UpdateApi
   notify: NotifyApi

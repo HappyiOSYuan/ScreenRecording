@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { isolatedLogEnv, isolatedUserData } from './userData'
@@ -38,4 +39,36 @@ test('场景 3：Canvas 源与 ImageBitmap 源像素完全一致，重复渲染�
   await openScene('consistency')
   const result = JSON.parse((await win.locator('#result').textContent()) ?? '{}')
   expect(result).toEqual({ diffBitmap: 0, diffRepeat: 0 })
+})
+
+// 基准图由只会画箭头的 1.2 画法生成：没有样式数据、静止不隐藏、平滑为 0 时必须逐像素一致
+test('旧数据只画箭头：与 1.2 逐像素一致', async () => {
+  test.skip(process.platform !== 'darwin', '基准图是在 mac 上生成的')
+  await openScene('legacy')
+  const baselines = [1, 2, 3, 4].map(
+    (i) => `data:image/png;base64,${readFileSync(join(__dirname, `../fixtures/legacy-cursor/case-${i}.png`)).toString('base64')}`
+  )
+  const diffs = await win.evaluate(async (expected) => {
+    const pixels = async (src: string): Promise<Uint8ClampedArray> => {
+      const img = new Image()
+      img.src = src
+      await img.decode()
+      const c = document.createElement('canvas')
+      c.width = img.width
+      c.height = img.height
+      const ctx = c.getContext('2d') as CanvasRenderingContext2D
+      ctx.drawImage(img, 0, 0)
+      return ctx.getImageData(0, 0, c.width, c.height).data
+    }
+    const actual = (window as unknown as { __legacyShots: string[] }).__legacyShots
+    return Promise.all(
+      expected.map(async (e, i) => {
+        const [a, b] = await Promise.all([pixels(actual[i]), pixels(e)])
+        let n = a.length === b.length ? 0 : -1
+        for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) n++
+        return n
+      })
+    )
+  }, baselines)
+  expect(diffs).toEqual([0, 0, 0, 0])
 })

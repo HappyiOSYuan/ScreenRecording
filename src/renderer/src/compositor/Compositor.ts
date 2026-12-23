@@ -13,9 +13,17 @@ import {
   type Renderer
 } from 'pixi.js'
 import { cameraViewport, computeLayout, sourceToOutput, type CameraView, type Rect } from '@core/layout'
-import type { Project } from '@core/types'
+import type { CursorImage, Project } from '@core/types'
 import { findGradientPreset, findSolidPreset } from '@shared/backgrounds'
-import { CURSOR_TIP, RIPPLE_COLOR, cursorPixelSize, rasterizeCursor, rippleParams } from './cursor'
+import {
+  CURSOR_BASE_SIZE,
+  RIPPLE_COLOR,
+  cursorPixelSize,
+  loadCursorGraphics,
+  rippleParams,
+  type CursorGraphic,
+  type CursorGraphics
+} from './cursor'
 import { buildShadow } from './shadow'
 
 export type SourceImage = HTMLVideoElement | HTMLCanvasElement | ImageBitmap | VideoFrame
@@ -29,7 +37,8 @@ export interface CompositorStyle {
 export interface RenderInput {
   source: SourceImage
   camera: CameraView
-  cursor: { x: number; y: number; pressed: boolean } | null
+  /** shape：图像 id，null / 缺省 = 箭头；alpha：不透明度，缺省 1 */
+  cursor: { x: number; y: number; pressed: boolean; shape?: number | null; alpha?: number } | null
   ripples: { x: number; y: number; progress: number }[]
 }
 
@@ -48,6 +57,8 @@ export interface CompositorOptions {
   frameH: number
   /** 源屏幕缩放比（meta.scale），点 → 源像素 */
   pixelScale: number
+  /** 本次录制的光标图像（telemetry.cursorImages） */
+  cursorImages?: CursorImage[]
 }
 
 const DEFAULT_STYLE: CompositorStyle = {
@@ -88,7 +99,9 @@ class PixiCompositor implements Compositor {
   private mask = new Graphics()
   private cursorSprite = new Sprite()
   private ripplesGfx = new Graphics()
-  private cursorTexture: Texture
+  private readonly cursorGraphics: CursorGraphics
+  /** 同一种画法只建一个纹理 */
+  private readonly cursorTextures = new Map<CursorGraphic, Texture>()
   private bgTexture: Texture | null = null
   private shadowTexture: Texture | null = null
   private style: CompositorStyle = DEFAULT_STYLE
@@ -102,16 +115,17 @@ class PixiCompositor implements Compositor {
   private lastInput: RenderInput | null = null
   private destroyed = false
 
-  constructor(renderer: Renderer, opts: CompositorOptions, cursorCanvas: HTMLCanvasElement) {
+  constructor(renderer: Renderer, opts: CompositorOptions, cursorGraphics: CursorGraphics) {
     this.renderer = renderer
     this.outW = opts.outW
     this.outH = opts.outH
     this.frameW = opts.frameW
     this.frameH = opts.frameH
     this.pixelScale = opts.pixelScale
-    this.cursorTexture = Texture.from(cursorCanvas)
-    this.cursorSprite.texture = this.cursorTexture
-    this.cursorSprite.anchor.set(CURSOR_TIP.x / 24, CURSOR_TIP.y / 24)
+    this.cursorGraphics = cursorGraphics
+    for (const g of [cursorGraphics.arrow, ...cursorGraphics.byId.values()]) {
+      if (!this.cursorTextures.has(g)) this.cursorTextures.set(g, Texture.from(g.canvas))
+    }
     this.cursorSprite.visible = false
     this.contentLayer.addChild(this.videoSprite, this.ripplesGfx, this.cursorSprite)
     this.contentLayer.mask = this.mask
@@ -157,13 +171,20 @@ class PixiCompositor implements Compositor {
 
     // 光标
     const cur = input.cursor
-    if (cur) {
+    const alpha = cur ? Math.min(1, Math.max(0, cur.alpha ?? 1)) : 0
+    if (cur && alpha > 0) {
+      const g = (cur.shape != null ? this.cursorGraphics.byId.get(cur.shape) : undefined) ?? this.cursorGraphics.arrow
       const p = sourceToOutput(cur, vp, content)
       const px = cursorPixelSize(cursor.size, content.w, this.frameW, camera.scale, this.pixelScale) * (cur.pressed ? 0.9 : 1)
+      // px 对应 24 点；按下缩小以热点（锚点）为中心
+      const unit = px / CURSOR_BASE_SIZE
       this.cursorSprite.visible = true
+      this.cursorSprite.alpha = alpha
+      this.cursorSprite.texture = this.cursorTextures.get(g)!
+      this.cursorSprite.anchor.set(g.anchorX, g.anchorY)
       this.cursorSprite.position.set(p.x, p.y)
-      this.cursorSprite.width = px
-      this.cursorSprite.height = px
+      this.cursorSprite.width = g.w * unit
+      this.cursorSprite.height = g.h * unit
     } else {
       this.cursorSprite.visible = false
     }
@@ -190,7 +211,8 @@ class PixiCompositor implements Compositor {
     this.destroyed = true
     this.bgTexture?.destroy(true)
     this.shadowTexture?.destroy(true)
-    this.cursorTexture.destroy(true)
+    for (const tex of this.cursorTextures.values()) tex.destroy(true)
+    this.cursorTextures.clear()
     if (this.videoSprite.texture !== Texture.EMPTY) this.videoSprite.texture.destroy(true)
     this.stage.destroy({ children: true })
     this.renderer.destroy()
@@ -298,6 +320,7 @@ export async function createCompositor(opts: CompositorOptions): Promise<Composi
     backgroundAlpha: 1,
     backgroundColor: 0x000000
   })
-  const cursorCanvas = await rasterizeCursor()
-  return new PixiCompositor(renderer, opts, cursorCanvas)
+  const cursorGraphics = await loadCursorGraphics(opts.cursorImages ?? [])
+  if (cursorGraphics.failed.length > 0) window.api.log.badCursorImages(cursorGraphics.failed)
+  return new PixiCompositor(renderer, opts, cursorGraphics)
 }

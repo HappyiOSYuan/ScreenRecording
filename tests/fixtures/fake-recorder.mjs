@@ -22,6 +22,7 @@
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { cursorJsonl } from './fakeCursor.mjs'
 
 const mode = process.env.FAKE_RECORDER_MODE ?? 'normal'
 if (process.env.FAKE_RECORDER_PID_FILE) appendFileSync(process.env.FAKE_RECORDER_PID_FILE, `${process.pid}\n`)
@@ -94,7 +95,8 @@ if (cmd === 'list') {
   } else {
     // 先把文件写好：崩溃时「已写出的文件」也在
     mkdirSync(out, { recursive: true })
-    for (const f of ['screen.mp4', 'cursor.jsonl', 'meta.json']) copyFileSync(join(fixture, f), join(out, f))
+    for (const f of ['screen.mp4', 'meta.json']) copyFileSync(join(fixture, f), join(out, f))
+    writeFileSync(join(out, 'cursor.jsonl'), cursorJsonl())
     emit({
       event: 'started',
       out,

@@ -104,7 +104,8 @@ async function init(): Promise<void> {
       outH: px.h,
       frameW: store.frameW,
       frameH: store.frameH,
-      pixelScale: meta.scale
+      pixelScale: meta.scale,
+      cursorImages: store.telemetry?.cursorImages
     })
     if (disposed) {
       compositor.destroy()
