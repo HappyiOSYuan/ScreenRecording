@@ -13,13 +13,16 @@ namespace WgcRecorder
     internal sealed class InputEvent
     {
         public double T;        // QPC 秒（绝对）
-        public string Kind;     // pos | click | key | window
-        public int X, Y, W, H;  // 位置/点击：已减原点；window：全局
+        public string Kind;     // pos | click | key | window | cursorImage | shape | scroll
+        public int X, Y, W, H;  // 位置/点击/滚轮：已减原点；window：全局
         public int Buttons;
         public string Type;     // down | up
         public string Button;   // left | right
         public bool HasCaret;
         public int CX, CY, CW, CH;
+        public CursorImage Image;   // cursorImage
+        public int ShapeId;         // shape：图像 id，-1 = 隐藏
+        public double DX, DY;       // scroll：像素，dy 正 = 内容向下，dx 正 = 内容向右
     }
 
     internal struct CaretResult
@@ -145,7 +148,7 @@ namespace WgcRecorder
         }
     }
 
-    /// <summary>鼠标位置（约 120Hz）、点击、按键（只记时间）、打字位置、窗口位置。时间用 QPC 绝对秒，写文件时再换成相对首帧。</summary>
+    /// <summary>鼠标位置（约 120Hz）、点击、滚轮、光标样式（约 30Hz）、按键（只记时间）、打字位置、窗口位置。时间用 QPC 绝对秒，写文件时再换成相对首帧。</summary>
     internal sealed class InputTracker
     {
         private readonly bool _windowMode;
@@ -161,13 +164,17 @@ namespace WgcRecorder
         private Native.HookProc _mouseProc, _keyProc;
         private int _buttons;
         private readonly CaretWorker _caretWorker = new CaretWorker();
+        private readonly double _scale;
+        private CursorShapeRecorder _shapes;
 
         public bool ClickTap, KeyTap;
         public int ClickEvents, KeyEvents, CaretSamples, CursorSamples, CaretUia, CaretGui;
         public int WindowLastX, WindowLastY, WindowLastW, WindowLastH;
+        public int CursorImageLines, ShapeLines, ScrollLines;   // WriteJsonl 之后有效
 
-        public InputTracker(bool windowMode, IntPtr hwnd, int originX, int originY)
+        public InputTracker(bool windowMode, IntPtr hwnd, int originX, int originY, double scale)
         {
+            _scale = scale > 0 ? scale : 1.0;
             _windowMode = windowMode;
             _hwnd = hwnd;
             _ox = originX;
@@ -185,11 +192,19 @@ namespace WgcRecorder
             _sampler.Start();
             _caretThread = new Thread(CaretLoop) { IsBackground = true, Name = "caret-queue" };
             _caretThread.Start();
+            // 读光标样式失败不能影响录制
+            try
+            {
+                _shapes = new CursorShapeRecorder(_scale, Add);
+                _shapes.Start();
+            }
+            catch (Exception ex) { Out.Log("cursor shape: " + Err.Describe(ex)); }
         }
 
         public void Stop()
         {
             _stop = true;
+            try { _shapes?.Stop(); } catch (Exception) { }
             try { _sampler?.Join(2000); } catch (Exception) { }
             if (_hookThreadId != 0) Native.PostThreadMessage(_hookThreadId, Native.WM_QUIT, UIntPtr.Zero, IntPtr.Zero);
             try { _hookThread?.Join(2000); } catch (Exception) { }
@@ -247,6 +262,21 @@ namespace WgcRecorder
                         _buttons = type == "down" ? (_buttons | bit) : (_buttons & ~bit);
                         Add(new InputEvent { T = Native.QpcSeconds(), Kind = "click", Type = type, Button = btn, X = info.pt.X - _ox, Y = info.pt.Y - _oy, Buttons = _buttons });
                         Interlocked.Increment(ref ClickEvents);
+                    }
+                    else if (msg == 0x20A || msg == 0x20E) // WM_MOUSEWHEEL / WM_MOUSEHWHEEL
+                    {
+                        var info = Marshal.PtrToStructure<Native.MSLLHOOKSTRUCT>(lParam);
+                        short delta = unchecked((short)(info.mouseData >> 16));
+                        if (delta != 0)
+                        {
+                            double px = delta / 120.0 * 100.0 * _scale; // 一格 = 100 × scale 像素
+                            // 垂直：正 = 向上滚 = 内容向下。水平：系统的正值是向右滚（内容向左），所以取反。
+                            Add(new InputEvent
+                            {
+                                T = Native.QpcSeconds(), Kind = "scroll", X = info.pt.X - _ox, Y = info.pt.Y - _oy,
+                                DX = msg == 0x20E ? -px : 0, DY = msg == 0x20A ? px : 0
+                            });
+                        }
                     }
                 }
             }
@@ -353,12 +383,36 @@ namespace WgcRecorder
         // ---------- 写 cursor.jsonl ----------
         private static string F(double v) { return v.ToString("0.######", CultureInfo.InvariantCulture); }
 
+        /// <summary>同一方向、距该组第一个事件 50ms 内的滚轮合并成一行（t、x、y 取第一个）。</summary>
+        private static List<InputEvent> MergeScrolls(InputEvent[] sorted)
+        {
+            var merged = new List<InputEvent>(sorted.Length);
+            InputEvent lastV = null, lastH = null;
+            foreach (var e in sorted)
+            {
+                if (e.Kind != "scroll") { merged.Add(e); continue; }
+                bool horizontal = e.DX != 0;
+                var g = horizontal ? lastH : lastV;
+                if (g != null && e.T - g.T < 0.05 && Math.Sign(horizontal ? g.DX : g.DY) == Math.Sign(horizontal ? e.DX : e.DY))
+                {
+                    g.DX += e.DX;
+                    g.DY += e.DY;
+                    continue;
+                }
+                g = new InputEvent { T = e.T, Kind = e.Kind, X = e.X, Y = e.Y, DX = e.DX, DY = e.DY };
+                merged.Add(g);
+                if (horizontal) lastH = g; else lastV = g;
+            }
+            return merged;
+        }
+
         public void WriteJsonl(string path, double firstFrameQpc)
         {
             InputEvent[] all;
             lock (_lock) all = _events.OrderBy(e => e.T).ToArray();
             var sb = new StringBuilder(all.Length * 60);
-            foreach (var e in all)
+            int images = 0, shapes = 0, scrolls = 0;
+            foreach (var e in MergeScrolls(all))
             {
                 string t = F(e.T - firstFrameQpc);
                 switch (e.Kind)
@@ -378,9 +432,31 @@ namespace WgcRecorder
                     case "window":
                         sb.Append("{\"t\":").Append(t).Append(",\"type\":\"window\",\"x\":").Append(e.X).Append(",\"y\":").Append(e.Y).Append(",\"w\":").Append(e.W).Append(",\"h\":").Append(e.H).Append("}\n");
                         break;
+                    case "cursorImage":
+                        var img = e.Image;
+                        sb.Append("{\"t\":").Append(t).Append(",\"type\":\"cursorImage\",\"id\":").Append(img.Id).Append(",\"kind\":\"").Append(img.Kind)
+                          .Append("\",\"w\":").Append(F(img.W)).Append(",\"h\":").Append(F(img.H)).Append(",\"hx\":").Append(F(img.HotX)).Append(",\"hy\":").Append(F(img.HotY));
+                        if (img.Png != null) sb.Append(",\"png\":\"").Append(img.Png).Append('"');
+                        sb.Append("}\n");
+                        images++;
+                        break;
+                    case "shape":
+                        sb.Append("{\"t\":").Append(t).Append(",\"type\":\"shape\"");
+                        if (e.ShapeId < 0) sb.Append(",\"hidden\":true}\n");
+                        else sb.Append(",\"id\":").Append(e.ShapeId).Append("}\n");
+                        shapes++;
+                        break;
+                    case "scroll":
+                        sb.Append("{\"t\":").Append(t).Append(",\"type\":\"scroll\",\"x\":").Append(e.X).Append(",\"y\":").Append(e.Y)
+                          .Append(",\"dx\":").Append(F(e.DX)).Append(",\"dy\":").Append(F(e.DY)).Append("}\n");
+                        scrolls++;
+                        break;
                 }
             }
             File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+            CursorImageLines = images;
+            ShapeLines = shapes;
+            ScrollLines = scrolls;
         }
     }
 }

@@ -151,7 +151,7 @@ namespace WgcRecorder
                 }
 
                 // ---- 输入采集 ----
-                _input = new InputTracker(windowMode, hwnd, ox, oy);
+                _input = new InputTracker(windowMode, hwnd, ox, oy, scale);
                 _input.Start();
                 res.InputHooksOk = _input.ClickTap;
 
@@ -531,6 +531,9 @@ namespace WgcRecorder
             m["wallClockStart"] = wallStart;
             m["wallClockStop"] = wallStop;
             m["cursorSamples"] = _input.CursorSamples;
+            m["cursorShapes"] = _input.CursorImageLines;
+            m["shapeChanges"] = _input.ShapeLines;
+            m["scrollEvents"] = _input.ScrollLines;
             m["frames"] = _frames;
             m["droppedBackpressure"] = 0;
             m["frameStatusCounts"] = new Dictionary<string, object> { { "complete", _frames } };
