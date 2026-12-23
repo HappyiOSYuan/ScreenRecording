@@ -80,7 +80,7 @@ namespace WgcRecorder
         }
     }
 
-    internal static class SelfTest
+    internal static partial class SelfTest
     {
         private sealed class Item { public string Name, Status, Detail; }
 
@@ -94,6 +94,8 @@ namespace WgcRecorder
             if (outDir == null) { Out.ErrorEvent("--out is required"); return 2; }
             outDir = Path.GetFullPath(outDir);
             Directory.CreateDirectory(outDir);
+
+            RunCursorImaging();
 
             Form form = null;
             TextBox box = null;
@@ -125,6 +127,7 @@ namespace WgcRecorder
                 RunMode(outDir, "window", form, box);
             }
             catch (Exception ex) { Add("自测流程", "失败", Err.Describe(ex)); }
+            RunCursorShapes(form);
             try { form.Invoke(new Action(() => form.Close())); } catch (Exception) { }
             return Finish(outDir);
         }
@@ -159,6 +162,8 @@ namespace WgcRecorder
             // 把输入窗口里的内容清空，避免上一轮的字影响
             form.Invoke(new Action(() => { box.Text = ""; box.Focus(); }));
 
+            _wheelSent = 0;
+            _wheelError = 0;
             var sim = new Thread(() => Simulate(form)) { IsBackground = true };
             sim.Start();
             var rec = new Recorder(o).Run();
@@ -166,7 +171,20 @@ namespace WgcRecorder
             Verify(mode, dir, rec, mode == "window");
         }
 
-        // 程序自己动鼠标、点击、按键
+        private static volatile int _wheelSent, _wheelError;
+
+        // 依次：向上滚一格、向右滚一格、向下滚一格
+        private static void SendWheel(int step)
+        {
+            var a = new Native.INPUT[1];
+            a[0].type = 0;
+            a[0].mi.dwFlags = step == 1 ? 0x1000u : 0x0800u;   // MOUSEEVENTF_HWHEEL / WHEEL
+            a[0].mi.mouseData = unchecked((uint)(step == 2 ? -120 : 120));
+            if (Native.SendInput(1, a, System.Runtime.InteropServices.Marshal.SizeOf<Native.INPUT>()) == 1) _wheelSent++;
+            else _wheelError = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+        }
+
+        // 程序自己动鼠标、点击、滚轮、按键
         private static void Simulate(Form form)
         {
             try
@@ -176,7 +194,7 @@ namespace WgcRecorder
                 form.Invoke(new Action(() => { r = form.Bounds; form.Activate(); }));
                 Native.SetForegroundWindow(form.Handle);
                 double t0 = Native.QpcSeconds();
-                int clicks = 0, keys = 0;
+                int clicks = 0, keys = 0, wheels = 0;
                 Native.SetCursorPos(r.X + 100, r.Y + 120); // 先动一下，唤醒输入
                 while (Native.QpcSeconds() - t0 < 4.8)
                 {
@@ -190,6 +208,11 @@ namespace WgcRecorder
                         Native.mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
                         Native.mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
                         clicks++;
+                    }
+                    if (wheels < 3 && e > 2.0 + wheels * 0.6)
+                    {
+                        SendWheel(wheels);
+                        wheels++;
                     }
                     if (keys < 4 && e > 1.5 + keys * 0.9)
                     {
@@ -250,6 +273,9 @@ namespace WgcRecorder
                 double last = double.NegativeInfinity;
                 bool sorted = true;
                 int outOfRange = 0;
+                int images = 0, shapes = 0, scrolls = 0, badShape = 0;
+                bool up100 = false, down100 = false, right100 = false;
+                double step = 100 * Convert.ToDouble(rec.Meta["scale"], CultureInfo.InvariantCulture);
                 int w = Convert.ToInt32(((Dictionary<string, object>)rec.Meta["sizePixels"])["w"]);
                 int h = Convert.ToInt32(((Dictionary<string, object>)rec.Meta["sizePixels"])["h"]);
                 foreach (var line in File.ReadAllLines(rec.CursorPath, Encoding.UTF8))
@@ -269,6 +295,33 @@ namespace WgcRecorder
                             else if (type == "up") { up++; }
                             else if (type == "key") { key++; if (root.TryGetProperty("caret", out var c)) { caret++; c.GetProperty("w").GetDouble(); } if (root.TryGetProperty("keyCode", out var _)) bad++; }
                             else if (type == "window") { win++; root.GetProperty("w").GetDouble(); }
+                            else if (type == "cursorImage")
+                            {
+                                string kind = root.GetProperty("kind").GetString();
+                                bool png = root.TryGetProperty("png", out var _);
+                                if (root.GetProperty("id").GetInt32() != images || png != (kind == "custom")
+                                    || root.GetProperty("w").GetDouble() <= 0 || root.GetProperty("h").GetDouble() <= 0) badShape++;
+                                root.GetProperty("hx").GetDouble(); root.GetProperty("hy").GetDouble();
+                                images++;
+                            }
+                            else if (type == "shape")
+                            {
+                                shapes++;
+                                if (!root.TryGetProperty("hidden", out var _))
+                                {
+                                    int id = root.GetProperty("id").GetInt32();
+                                    if (id < 0 || id >= images) badShape++;
+                                }
+                            }
+                            else if (type == "scroll")
+                            {
+                                scrolls++;
+                                root.GetProperty("x").GetDouble(); root.GetProperty("y").GetDouble();
+                                double dx = root.GetProperty("dx").GetDouble(), dy = root.GetProperty("dy").GetDouble();
+                                if (dx == 0 && Math.Abs(dy - step) < 0.5) up100 = true;
+                                if (dx == 0 && Math.Abs(dy + step) < 0.5) down100 = true;
+                                if (dy == 0 && Math.Abs(dx + step) < 0.5) right100 = true;
+                            }
                             else bad++;
                         }
                     }
@@ -280,12 +333,19 @@ namespace WgcRecorder
                 else Add(p + "点击", "跳过", "钩子安装失败");
                 Add(p + "按键", rec.InputHooksOk ? (key > 0 ? "通过" : "失败") : "跳过", key + " 次，其中带插入点 " + caret);
                 if (windowMode) Add(p + "窗口位置", win >= 10 ? "通过" : "失败", win + " 行");
+                Add(p + "光标样式行", shapes >= 1 && badShape == 0 ? "通过" : "失败", "图像 " + images + "，变化 " + shapes + "，错误 " + badShape);
+                bool counts = Convert.ToInt32(rec.Meta["cursorShapes"]) == images && Convert.ToInt32(rec.Meta["shapeChanges"]) == shapes && Convert.ToInt32(rec.Meta["scrollEvents"]) == scrolls;
+                Add(p + "光标与滚轮计数", counts ? "通过" : "失败", "cursorShapes=" + rec.Meta["cursorShapes"] + " shapeChanges=" + rec.Meta["shapeChanges"] + " scrollEvents=" + rec.Meta["scrollEvents"]);
+                if (!rec.InputHooksOk) Add(p + "滚轮方向", "跳过", "钩子安装失败");
+                else if (_wheelSent < 3) Add(p + "滚轮方向", "跳过", "SendInput 滚轮只发出 " + _wheelSent + " 次，错误码 " + _wheelError);
+                else Add(p + "滚轮方向", up100 && down100 && right100 ? "通过" : "失败",
+                    "向上滚 dy=+" + F(step, 0) + "：" + up100 + "，向下滚 dy=-" + F(step, 0) + "：" + down100 + "，向右滚 dx=-" + F(step, 0) + "：" + right100);
                 Add(p + "帧数", Convert.ToInt64(rec.Meta["frames"]) >= 2 ? "通过" : "失败", "frames=" + rec.Meta["frames"]);
             }
             catch (Exception ex) { Add(p + "读取 cursor.jsonl", "失败", Err.Describe(ex)); }
 
             // meta 字段
-            string[] required = { "durationSec", "firstFramePTS", "sizePixels", "sizePoints", "scale", "fps", "frames", "codec", "mode", "cursorSamples", "clockOffsetHostMinusUptime", "platform", "caretSources", "excludedApp", "windowClosed" };
+            string[] required = { "durationSec", "firstFramePTS", "sizePixels", "sizePoints", "scale", "fps", "frames", "codec", "mode", "cursorSamples", "clockOffsetHostMinusUptime", "platform", "caretSources", "excludedApp", "windowClosed", "cursorShapes", "shapeChanges", "scrollEvents" };
             var missing = required.Where(k => !rec.Meta.ContainsKey(k)).ToArray();
             Add(p + "meta 字段", missing.Length == 0 ? "通过" : "失败", missing.Length == 0 ? "" : "缺少 " + string.Join(",", missing));
         }

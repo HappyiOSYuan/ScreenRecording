@@ -70,11 +70,46 @@ namespace WgcRecorder
         [StructLayout(LayoutKind.Sequential)]
         public struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
 
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+
         [StructLayout(LayoutKind.Explicit, Size = 40)]
         public struct INPUT
         {
             [FieldOffset(0)] public uint type;
             [FieldOffset(8)] public KEYBDINPUT ki;
+            [FieldOffset(8)] public MOUSEINPUT mi;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct CURSORINFO
+        {
+            public int cbSize;
+            public int flags;
+            public IntPtr hCursor;
+            public POINT ptScreenPos;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct ICONINFO
+        {
+            public int fIcon;
+            public int xHotspot;
+            public int yHotspot;
+            public IntPtr hbmMask;
+            public IntPtr hbmColor;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct BITMAP
+        {
+            public int bmType;
+            public int bmWidth;
+            public int bmHeight;
+            public int bmWidthBytes;
+            public ushort bmPlanes;
+            public ushort bmBitsPixel;
+            public IntPtr bmBits;
         }
 
         public delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);
@@ -135,6 +170,28 @@ namespace WgcRecorder
         [DllImport("oleaut32.dll")] public static extern int SafeArrayAccessData(IntPtr psa, out IntPtr data);
         [DllImport("oleaut32.dll")] public static extern int SafeArrayUnaccessData(IntPtr psa);
         [DllImport("oleaut32.dll")] public static extern int SafeArrayDestroy(IntPtr psa);
+
+        // --- 光标 ---
+        public const int CURSOR_SHOWING = 0x1;
+        public const int CURSOR_SUPPRESSED = 0x2;
+
+        [DllImport("user32.dll", SetLastError = true)] public static extern bool GetCursorInfo(ref CURSORINFO info);
+        [DllImport("user32.dll", EntryPoint = "LoadCursorW", SetLastError = true)] public static extern IntPtr LoadCursor(IntPtr instance, IntPtr name);
+        [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr CopyIcon(IntPtr icon);
+        [DllImport("user32.dll", SetLastError = true)] public static extern bool DestroyIcon(IntPtr icon);
+        [DllImport("user32.dll", SetLastError = true)] public static extern bool GetIconInfo(IntPtr icon, out ICONINFO info);
+        [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr CreateIconIndirect(ref ICONINFO info);
+        [DllImport("user32.dll")] public static extern IntPtr SetCursor(IntPtr cursor);
+        [DllImport("user32.dll")] public static extern int ShowCursor(bool show);
+        [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT pt);
+        [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hWnd, uint flags);
+        [DllImport("gdi32.dll", EntryPoint = "GetObjectW")] public static extern int GetObject(IntPtr obj, int size, out BITMAP bitmap);
+        [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+        [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr hdc);
+        [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr obj);
+        [DllImport("gdi32.dll")] public static extern IntPtr CreateBitmap(int width, int height, uint planes, uint bitCount, byte[] bits);
+        [DllImport("gdi32.dll")] public static extern unsafe int GetDIBits(IntPtr hdc, IntPtr bitmap, uint start, uint lines, byte* bits, uint* bitmapInfo, uint usage);
+        [DllImport("gdi32.dll", SetLastError = true)] public static extern unsafe IntPtr CreateDIBSection(IntPtr hdc, uint* bitmapInfo, uint usage, out IntPtr bits, IntPtr section, uint offset);
 
         // --- D3D11 / WinRT 互操作 ---
         [DllImport("d3d11.dll")]
