@@ -11,7 +11,7 @@ macOS 命令行程序（ScreenCaptureKit）。Electron 主进程启动它，**�
 ## 命令
 
 ### `sck-recorder selftest-cursor`
-不弹窗、不动鼠标、不录制的自测：逐个核对系统光标的 `kind`、样式变化 / 隐藏 / 64 种上限、滚轮合并和符号、事件监听启用失败的处理，最后只读系统当前光标 3 秒。结果写 stderr，有未通过项时退出码 1。
+不弹窗、不动鼠标、不录制的自测：逐个核对系统光标的 `kind`、样式变化 / 隐藏 / 64 种上限、滚轮合并和符号、事件监听启用失败的处理、丢帧分段和待写帧，最后只读系统当前光标 3 秒。结果写 stderr，有未通过项时退出码 1。
 
 ### `sck-recorder list [--thumbnails <dir>]`
 输出一行：
@@ -39,7 +39,7 @@ stdout 事件：
 - `stopped`：`{"event":"stopped","reason":"stdin|stdin-eof|duration|signal|window-closed|error:...","files":{"screen","cursor","meta"}}`
 
 ## 输出文件（`--out` 目录）
-- `screen.mp4`：H.264 High，无 B 帧，**可变帧率**（屏幕静止时不出帧；取帧按时间戳）。`--system-audio` 加一条 AAC 立体声轨，`--mic` 再加一条 AAC 单声道轨（系统声音在前）。画面不含光标。结束时若最后一帧距停止时刻 > 2 帧，会在停止时刻前补一帧重复帧，让视频轨覆盖整个录制时长。
+- `screen.mp4`：H.264 High，无 B 帧，**可变帧率**（屏幕静止时不出帧；取帧按时间戳）。`--system-audio` 加一条 AAC 立体声轨，`--mic` 再加一条 AAC 单声道轨（系统声音在前）。画面不含光标。结束时若最后写入的帧距停止时刻 > 2 帧，会在停止时刻前用最后收到的画面补一帧，让视频轨覆盖整个录制时长（停止时视频输入一直未就绪则补不上，见「丢帧与丢音频记录」）。
 - `cursor.jsonl`：每行一个 JSON，按 `t` 排序：
   - 位置（约 120Hz）：`{"t","x","y","buttons"}`，`buttons` 为按下的鼠标键位掩码。
   - 点击：`{"t","type":"down|up","button":"left|right","x","y","buttons"}`。
@@ -51,8 +51,10 @@ stdout 事件：
 - `meta.json`：`displayID`、`sizePoints{w,h}`、`sizePixels{w,h}`、`scale`、`fps`、`showsCursor`、`codec`、`mode`、`windowID?`、`excludePid?`、`excludedApp`、`windowClosed`、`clickTap`（点击监听是否生效）、`clickEvents`、`keyEvents`（按键次数）、`caretSamples`（带插入点的按键次数）、`caretSources`（插入点来源计数 `{ax,marked,ime}`）、`cursorShapes`（`cursorImage` 行数，即图像种数）、`shapeChanges`（`shape` 行数，含开头那一行）、`scrollEvents`（合并后的 `scroll` 行数）、`firstFramePTS`（首帧主机时间，秒）、**`durationSec`**（= 视频轨结束时刻 − `firstFramePTS`；结束时刻 = 停止时刻，若更早则取最后一帧 PTS，与 `screen.mp4` 实际时长一致，自测误差 < 0.1s）、`clockOffsetHostMinusUptime`、`wallClockStart/Stop`、`cursorSamples`、`frames`、`droppedBackpressure`、`dropRuns`、`dropRunsTruncated?`、`systemAudioDropped`、`micAudioDropped`、`frameStatusCounts`、`systemAudioSamples`、`micAudioSamples`、`audioDroppedBeforeFirstFrame`、`firstAudioPTS`。
 
 ## 丢帧与丢音频记录（仅 macOS 录制程序写）
+- 视频输入未就绪时，最新一帧留作待写帧（最多 1 帧）：之后任意回调（画面含 idle、系统声音、麦克风）先尝试写出它，保留原时间戳，且先于新帧写入；仍未就绪时又来了新帧，旧帧才算丢弃。
+- 停止时若有待写帧或结尾帧要补而输入未就绪，最多等 2 秒（约 20ms 查一次，就绪时不等）。超时则放弃：待写帧计入丢帧，stderr 写一行 `warning: video input still not ready 2s after stop, …`，照常收尾输出 `stopped`。
 - `droppedBackpressure`：没能写入视频轨的帧数（不分原因）。
-- `dropRuns`：上述丢帧合并成的段，`[{"t","end","frames","reason"}]`。`t`、`end` 是段内第一个、最后一个丢帧相对首帧的秒数，`frames` 是丢帧数。`reason`：`notReady`（视频输入未就绪）、`appendFailed`（写入返回失败）、`writerStatus`（写入器已不在写入状态）。原因相同且距上一次丢帧 < 1 秒的并入同一段。没有丢帧时为空数组。
+- `dropRuns`：上述丢帧合并成的段，`[{"t","end","frames","reason"}]`。`t`、`end` 是段内第一个、最后一个丢帧相对首帧的秒数，`frames` 是丢帧数。`reason`：`notReady`（视频输入未就绪，被更新的帧顶替或停止时放弃）、`appendFailed`（写入返回失败）、`writerStatus`（写入器已不在写入状态）。原因相同且距上一次丢帧 < 1 秒的并入同一段。没有丢帧时为空数组。
 - 最多 200 段；之后不再新增段（仍可并入最后一段），并写 `dropRunsTruncated: true`（未超出时没有此字段）。超出后 `dropRuns` 的 `frames` 之和小于 `droppedBackpressure`。
 - 每段开始时向 stderr 写一行 `warning: dropping video frames at t=…s (原因)`，任意 60 秒内最多 6 行。stdout 协议不增加事件。
 - `systemAudioDropped`、`micAudioDropped`：首帧之后没能写入的音频 sample 数（输入未就绪、写入器状态异常或写入失败），单位与 `systemAudioSamples` / `micAudioSamples` 相同。首帧之前丢弃的仍记在 `audioDroppedBeforeFirstFrame`。

@@ -89,6 +89,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
     private var firstPTS: CMTime?
     private var frames = 0, droppedBackpressure = 0, notReady = 0
     private var dropRuns = DropRuns()
+    private var pending = PendingFrame<CMSampleBuffer>()
     private var statusCounts: [Int: Int] = [:]
     private var sysSamples = 0, micSamples = 0, audioDroppedEarly = 0
     private var sysDropped = 0, micDropped = 0      // samples lost after the first frame
@@ -115,7 +116,8 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
     private var inputSourceObserver: NSObjectProtocol?
     private let axQueue = DispatchQueue(label: "sck.caret", qos: .userInitiated)
     private var lastVideoPTS = 0.0
-    private var lastVideoSample: CMSampleBuffer?
+    private var lastVideoSample: CMSampleBuffer?  // newest frame received; while one is pending it is this one
+    private static let stopWait = 2.0             // seconds stop() waits for the video input, well under the parent's stop timeout
     private var clickTapActive = false
     private var excludedApp = false
     private var windowFrame = CGRect.zero   // points, global, top-left origin (guarded by `lock`)
@@ -235,6 +237,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
     // MARK: sample callbacks (serial queue q)
 
     func stream(_ s: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
+        flushPending()  // any callback is a chance to write a frame the input refused earlier
         guard sb.isValid else { return }
         switch type {
         case .screen: handleVideo(sb)
@@ -257,11 +260,24 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
             firstPTS = sb.presentationTimeStamp
             writer.startSession(atSourceTime: sb.presentationTimeStamp)
         }
-        if vIn.isReadyForMoreMediaData, writer.status == .writing {
-            if vIn.append(sb) { frames += 1; lastVideoPTS = sb.presentationTimeStamp.seconds; lastVideoSample = sb } else { dropFrame(sb, .appendFailed) }
-        } else {
-            dropFrame(sb, writer.status == .writing ? .notReady : .writerStatus)
-        }
+        lastVideoSample = sb
+        pending.add(sb, input: videoInput, write: appendVideo, drop: dropFrame)
+    }
+
+    private func flushPending() {
+        pending.flush(input: videoInput, write: appendVideo, drop: dropFrame)
+    }
+
+    private func videoInput() -> PendingFrame<CMSampleBuffer>.Input {
+        guard writer.status == .writing else { return .closed }
+        return vIn.isReadyForMoreMediaData ? .ready : .busy
+    }
+
+    private func appendVideo(_ sb: CMSampleBuffer) -> Bool {
+        guard vIn.append(sb) else { return false }
+        frames += 1
+        lastVideoPTS = sb.presentationTimeStamp.seconds
+        return true
     }
 
     private func dropFrame(_ sb: CMSampleBuffer, _ reason: DropRuns.Reason) {
@@ -666,6 +682,28 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
 
     // MARK: stop
 
+    /// One attempt (on `q`) at writing what the video track still lacks: the pending frame, then a repeat of the newest
+    /// picture at the stop time (static screens produce no frames; cursor.jsonl runs to the same moment).
+    /// `end` is where the track ends (durationSec = end - first frame PTS). `done` is false when the input was not ready.
+    private func finishVideo(_ stopHost: Double) -> (end: Double, done: Bool) {
+        flushPending()
+        let end = max(stopHost, lastVideoPTS)
+        if pending.frame != nil { return (end, false) }
+        // Repeat the last frame just before the end so the track really reaches the stop time.
+        let frameDur = 1.0 / Double(opts.fps)
+        guard let last = lastVideoSample, end - lastVideoPTS > 2 * frameDur, writer.status == .writing else { return (end, true) }
+        guard vIn.isReadyForMoreMediaData else { return (end, false) }
+        var timing = CMSampleTimingInfo(duration: CMTime(seconds: frameDur, preferredTimescale: 600_000),
+                                        presentationTimeStamp: CMTime(seconds: end - frameDur, preferredTimescale: 600_000),
+                                        decodeTimeStamp: .invalid)
+        var copy: CMSampleBuffer?
+        if CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: last, sampleTimingEntryCount: 1,
+                                                 sampleTimingArray: &timing, sampleBufferOut: &copy) == noErr, let copy {
+            _ = vIn.append(copy)
+        }
+        return (end, true)
+    }
+
     /// Stops capture, finalizes files, returns the `files` dictionary + meta.
     func stop() async throws -> [String: Any] {
         let stopHost = hostNow()
@@ -690,22 +728,18 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
             writer.cancelWriting()
             throw RecError("no video frame was received (permission denied or display asleep?)")
         }
-        // Static screens produce no frames: extend the video track to the stop time so the file covers the whole
-        // recording (cursor.jsonl runs to the same moment). durationSec = this end - first frame PTS.
-        let endPTS = max(stopHost, q.sync { lastVideoPTS })
+        // The newest frame may still be waiting for the video input, and the track has to reach the stop time.
+        // Wait outside `q`, and only while the input is not ready.
+        let deadline = hostNow() + Self.stopWait
+        var (endPTS, done) = q.sync { finishVideo(stopHost) }
+        while !done, hostNow() < deadline {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+            (endPTS, done) = q.sync { finishVideo(stopHost) }
+        }
         q.sync {
-            // Repeat the last frame just before the end so the track really reaches the stop time.
-            let frameDur = 1.0 / Double(opts.fps)
-            if let last = lastVideoSample, endPTS - lastVideoPTS > 2 * frameDur,
-               vIn.isReadyForMoreMediaData, writer.status == .writing {
-                var timing = CMSampleTimingInfo(duration: CMTime(seconds: frameDur, preferredTimescale: 600_000),
-                                                presentationTimeStamp: CMTime(seconds: endPTS - frameDur, preferredTimescale: 600_000),
-                                                decodeTimeStamp: .invalid)
-                var copy: CMSampleBuffer?
-                if CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: last, sampleTimingEntryCount: 1,
-                                                         sampleTimingArray: &timing, sampleBufferOut: &copy) == noErr, let copy {
-                    _ = vIn.append(copy)
-                }
+            if !done {
+                log("warning: video input still not ready \(Int(Self.stopWait))s after stop, the end of the recording was not written")
+                pending.discard(drop: dropFrame)
             }
             lastVideoSample = nil
             vIn.markAsFinished(); sysIn?.markAsFinished(); micIn?.markAsFinished()

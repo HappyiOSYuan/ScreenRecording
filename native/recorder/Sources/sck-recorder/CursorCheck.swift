@@ -2,7 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-// `selftest-cursor`: checks the cursor style, scroll, event tap and dropped-frame-run logic without windows, mouse movement or recording.
+// `selftest-cursor`: checks the cursor style, scroll, event tap, dropped-frame-run and pending-frame logic without windows, mouse movement or recording.
 // The current system cursor is only read.
 
 @MainActor func runCursorCheck() -> Bool {
@@ -138,7 +138,86 @@ import Foundation
     check(!extra && !over && d.truncated && d.runs.count == 200 && d.runs.last?.frames == 2,
           "丢帧段: 超过 200 段不再新增, 末段仍可并入")
 
-    // 8. the real system cursor, read off the main thread as in a recording
+    // 8. the frame held while the video input is not ready
+    var p = PendingFrame<Int>()
+    var input = PendingFrame<Int>.Input.ready
+    var appends = true
+    var acceptsOne = false  // the input turns busy after taking a frame
+    var written: [Int] = [], dropped: [Int] = []
+    var reasons: [DropRuns.Reason] = []
+    func write(_ f: Int) -> Bool {
+        if acceptsOne { input = .busy }
+        if appends { written.append(f) }
+        return appends
+    }
+    func drop(_ f: Int, _ reason: DropRuns.Reason) { dropped.append(f); reasons.append(reason) }
+    func add(_ f: Int) { p.add(f, input: { input }, write: write, drop: drop) }
+    func flush() { p.flush(input: { input }, write: write, drop: drop) }
+    func reset() {
+        p = PendingFrame(); input = .ready; appends = true; acceptsOne = false
+        written = []; dropped = []; reasons = []
+    }
+    var direct = true
+    for f in 1...100 {
+        add(f)
+        direct = direct && written.last == f && p.frame == nil
+    }
+    check(direct && written == Array(1...100) && dropped.isEmpty, "待写帧: 一直就绪时逐帧直通")
+    reset()
+    add(1); input = .busy; add(2); flush()
+    let held = p.frame == 2 && written == [1]
+    input = .ready; acceptsOne = true; add(3)
+    let inOrder = written == [1, 2] && p.frame == 3
+    input = .ready; flush()
+    check(held && inOrder && written == [1, 2, 3] && p.frame == nil && dropped.isEmpty, "待写帧: 短暂未就绪后按序补写")
+    reset()
+    input = .busy
+    for f in 1...50 { add(f) }
+    check(p.frame == 50 && written.isEmpty && dropped == Array(1...49) && reasons.allSatisfy { $0 == .notReady },
+          "待写帧: 长时间未就绪只留最新帧")
+    input = .ready; flush()
+    check(written == [50] && dropped.count == 49 && p.frame == nil, "待写帧: 就绪后写出最新帧")
+    reset()
+    appends = false; add(1); input = .busy; add(2); input = .ready; flush()
+    check(written.isEmpty && dropped == [1, 2] && reasons == [.appendFailed, .appendFailed] && p.frame == nil,
+          "待写帧: 写入失败计入丢帧, 不重试")
+    reset()
+    input = .busy; add(1); input = .closed; flush(); add(2)
+    check(written.isEmpty && dropped == [1, 2] && reasons == [.writerStatus, .writerStatus] && p.frame == nil,
+          "待写帧: 写入器停止写入后不再保留")
+    reset()
+    input = .busy; add(1); flush()
+    let waiting = p.frame == 1 && dropped.isEmpty
+    p.discard(drop: drop); p.discard(drop: drop)
+    check(waiting && written.isEmpty && dropped == [1] && reasons == [.notReady] && p.frame == nil,
+          "待写帧: 停止时放弃仍待写的帧, 只计一次")
+
+    var seed: UInt64 = 0x5EED
+    func random(_ n: Int) -> Int {  // fixed-seed LCG: the same sequences on every run
+        seed = seed &* 6364136223846793005 &+ 1442695040888963407
+        return Int((seed >> 33) % UInt64(n))
+    }
+    var broken: [Int] = []
+    for run in 0..<5000 {
+        reset()
+        var received = 0, ok = true
+        for _ in 0..<(1 + random(40)) {
+            input = random(2) == 0 ? .ready : .busy
+            acceptsOne = random(3) == 0
+            if random(3) == 0 { flush() } else { received += 1; add(received) }
+            ok = ok && written.count + dropped.count + (p.frame == nil ? 0 : 1) == received
+                && zip(written, written.dropFirst()).allSatisfy(<)
+                && (p.frame == nil || p.frame == received)
+                && (input != .ready || p.frame == nil)
+        }
+        input = .ready; flush()
+        ok = ok && p.frame == nil && written.count + dropped.count == received
+            && zip(written, written.dropFirst()).allSatisfy(<) && (received == 0 || written.last == received)
+        if !ok { broken.append(run) }
+    }
+    check(broken.isEmpty, "待写帧: 5000 组随机序列 (写入 + 丢弃 + 待写 = 收到, 时刻递增, 就绪后末帧写入) \(broken.prefix(5))")
+
+    // 9. the real system cursor, read off the main thread as in a recording
     var live: [[String: Any]] = []
     let began = DispatchTime.now().uptimeNanoseconds
     let real = CursorShapeTracker(sink: { _, line in
