@@ -21,7 +21,8 @@ vi.mock('node:child_process', async (original) => {
   const spawn = (bin: string, args: string[], options: { env: NodeJS.ProcessEnv }): unknown => {
     if (env.fake) return env.fake()
     const tag = options.env['RUN_TAG'] ?? ''
-    const cmd = args[0]
+    // Windows 上脚本由 node 启动，第一个参数是脚本路径，命令在它后面
+    const cmd = args[0] === FAKE ? args[1] : args[0]
     // list 既不能与 record 并存，也不能与另一个 list 并存
     const others = cmd === 'record' ? ['list'] : cmd === 'list' ? ['record', 'list'] : []
     for (const s of env.spawned) {
